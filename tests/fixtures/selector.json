@@ -1,0 +1,50 @@
+[
+    {
+        "name": "walks the weights in order",
+        "control": "a",
+        "payload": {"*": {"a": {"weight": 0.5, "status": "active"}, "b": {"weight": 0.3, "status": "active"}, "c": {"weight": 0.2, "status": "active"}}},
+        "picks": [[0, "a"], [0.49, "a"], [0.5, "b"], [0.79, "b"], [0.8, "c"], [0.999, "c"]]
+    },
+    {
+        "name": "skips retired variants",
+        "control": "a",
+        "payload": {"*": {"a": {"weight": 0, "status": "retired"}, "b": {"weight": 0.6, "status": "active"}, "c": {"weight": 0.4, "status": "active"}}},
+        "picks": [[0, "b"], [0.59, "b"], [0.6, "c"]]
+    },
+    {
+        "name": "ignores the weight of a retired variant",
+        "control": "a",
+        "payload": {"*": {"a": {"weight": 0.9, "status": "retired"}, "b": {"weight": 0.1, "status": "active"}}},
+        "picks": [[0, "b"], [0.5, "b"]]
+    },
+    {
+        "name": "sorts variants by name whatever their order",
+        "control": "a",
+        "payload": {"*": {"z": {"weight": 0.5, "status": "active"}, "a": {"weight": 0.5, "status": "active"}}},
+        "picks": [[0.25, "a"], [0.75, "z"]]
+    },
+    {
+        "name": "sorts in byte order, capitals first",
+        "control": "a",
+        "payload": {"*": {"a": {"weight": 0.5, "status": "active"}, "B": {"weight": 0.5, "status": "active"}}},
+        "picks": [[0.25, "B"], [0.75, "a"]]
+    },
+    {
+        "name": "falls back to the control when nothing has weight",
+        "control": "b",
+        "payload": {"*": {"a": {"weight": 0, "status": "active"}, "b": {"weight": 0, "status": "active"}}},
+        "picks": [[0.3, "b"]]
+    },
+    {
+        "name": "accepts weights that do not add up to one",
+        "control": "a",
+        "payload": {"*": {"a": {"weight": 2, "status": "active"}, "b": {"weight": 2, "status": "active"}}},
+        "picks": [[0.49, "a"], [0.5, "b"]]
+    },
+    {
+        "name": "serves only the winner",
+        "control": "a",
+        "payload": {"*": {"a": {"weight": 0, "status": "retired"}, "b": {"weight": 1, "status": "winner"}}},
+        "picks": [[0, "b"], [0.999, "b"]]
+    }
+]

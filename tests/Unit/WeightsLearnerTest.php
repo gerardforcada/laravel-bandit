@@ -1,0 +1,106 @@
+<?php
+
+use Forcada\Bandit\Policies\ThompsonSampling;
+use Forcada\Bandit\Policies\WeightsLearner;
+use Forcada\Bandit\Snapshot;
+
+use function Forcada\Bandit\Tests\Unit\binary;
+use function Forcada\Bandit\Tests\Unit\experiment;
+use function Forcada\Bandit\Tests\Unit\probability;
+
+function learn(array $definition, array $arms): array
+{
+    $learner = new WeightsLearner(new ThompsonSampling(probability()), probability(7));
+
+    return $learner->learn(experiment($definition), ['*' => $arms], 123)->payload['*'];
+}
+
+it('produces a weights snapshot covering every variant', function () {
+    $learner = new WeightsLearner(new ThompsonSampling(probability()), probability());
+    $snapshot = $learner->learn(experiment(), [], 123);
+
+    expect($snapshot->type)->toBe(Snapshot::WEIGHTS)
+        ->and($snapshot->version)->toBe(123)
+        ->and($snapshot->control)->toBe('a')
+        ->and(array_keys($snapshot->payload['*']))->toBe(['a', 'b', 'c'])
+        ->and(array_sum(array_column($snapshot->payload['*'], 'weight')))->toEqualWithDelta(1.0, 1e-5);
+
+    foreach ($snapshot->payload['*'] as $entry) {
+        expect($entry['status'])->toBe('active')->and($entry['weight'])->toEqualWithDelta(1 / 3, 0.03);
+    }
+});
+
+it('applies no rules unless asked', function () {
+    $entries = learn([], ['a' => binary(5000, 100), 'b' => binary(5000, 600), 'c' => binary(5000, 90)]);
+
+    expect(array_column($entries, 'status'))->toBe(['active', 'active', 'active']);
+});
+
+it('retires variants unlikely to be the best', function () {
+    $entries = learn(['rules' => ['retire_below' => 0.01]], [
+        'a' => binary(5000, 250), 'b' => binary(5000, 260), 'c' => binary(5000, 90),
+    ]);
+
+    expect($entries['c'])->toBe(['weight' => 0.0, 'status' => 'retired'])
+        ->and($entries['a']['status'])->toBe('active')
+        ->and($entries['b']['status'])->toBe('active')
+        ->and($entries['a']['weight'] + $entries['b']['weight'])->toEqualWithDelta(1.0, 1e-5);
+});
+
+it('does not judge a variant before its minimum impressions', function () {
+    $entries = learn(['rules' => ['retire_below' => 0.05, 'min_impressions' => 100]], [
+        'a' => binary(5000, 500), 'b' => binary(5000, 480), 'c' => binary(99, 0),
+    ]);
+
+    expect($entries['c']['status'])->toBe('active');
+});
+
+it('declares a winner and retires the rest', function () {
+    $entries = learn(['rules' => ['winner_above' => 0.95]], [
+        'a' => binary(5000, 250), 'b' => binary(5000, 400), 'c' => binary(5000, 240),
+    ]);
+
+    expect($entries)->toBe([
+        'a' => ['weight' => 0.0, 'status' => 'retired'],
+        'b' => ['weight' => 1.0, 'status' => 'winner'],
+        'c' => ['weight' => 0.0, 'status' => 'retired'],
+    ]);
+});
+
+it('declares no winner while a variant is still short of impressions', function () {
+    $entries = learn(['rules' => ['winner_above' => 0.95, 'min_impressions' => 100]], [
+        'a' => binary(5000, 250), 'b' => binary(5000, 400), 'c' => binary(20, 0),
+    ]);
+
+    expect(array_column($entries, 'status'))->toBe(['active', 'active', 'active']);
+});
+
+it('ignores retired variants when checking a winner is ready', function () {
+    $entries = learn(['rules' => ['winner_above' => 0.95, 'retire_below' => 0.01, 'min_impressions' => 100]], [
+        'a' => binary(5000, 250), 'b' => binary(5000, 400), 'c' => binary(5000, 100),
+    ]);
+
+    expect($entries['b']['status'])->toBe('winner');
+});
+
+it('never retires the leading variant', function () {
+    $entries = learn(['variants' => ['a', 'b'], 'rules' => ['retire_below' => 0.9, 'min_impressions' => 1]], [
+        'a' => binary(100, 10), 'b' => binary(100, 10),
+    ]);
+
+    expect(array_count_values(array_column($entries, 'status'))['active'])->toBe(1)
+        ->and(array_sum(array_column($entries, 'weight')))->toEqualWithDelta(1.0, 1e-9);
+});
+
+it('learns each segment on its own', function () {
+    $learner = new WeightsLearner(new ThompsonSampling(probability()), probability());
+
+    $payload = $learner->learn(experiment(), [
+        'mobile' => ['a' => binary(3000, 300), 'b' => binary(3000, 100), 'c' => binary(3000, 100)],
+        'desktop' => ['a' => binary(3000, 100), 'b' => binary(3000, 300), 'c' => binary(3000, 100)],
+    ], 1)->payload;
+
+    expect(array_keys($payload))->toEqualCanonicalizing(['*', 'mobile', 'desktop'])
+        ->and($payload['mobile']['a']['weight'])->toBeGreaterThan(0.99)
+        ->and($payload['desktop']['b']['weight'])->toBeGreaterThan(0.99);
+});
