@@ -1,0 +1,40 @@
+{
+    "name": "@forcada/laravel-bandit",
+    "version": "0.1.0",
+    "description": "Browser client for forcada/laravel-bandit: choose variants from the published snapshots and report impressions and rewards.",
+    "license": "MIT",
+    "type": "module",
+    "sideEffects": false,
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        },
+        "./vue": {
+            "types": "./dist/vue.d.ts",
+            "import": "./dist/vue.js"
+        }
+    },
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "build": "tsc -p tsconfig.build.json",
+        "test": "vitest run",
+        "typecheck": "tsc --noEmit"
+    },
+    "peerDependencies": {
+        "vue": "^3.3.0"
+    },
+    "peerDependenciesMeta": {
+        "vue": {
+            "optional": true
+        }
+    },
+    "devDependencies": {
+        "jsdom": "^26.0.0",
+        "typescript": "^5.6.0",
+        "vitest": "^3.0.0",
+        "vue": "^3.5.0"
+    }
+}
