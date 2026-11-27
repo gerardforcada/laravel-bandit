@@ -324,7 +324,7 @@ class Bandit
         $this->container->make(ExceptionHandler::class)->report($exception);
 
         try {
-            return $this->experiments()->find($experiment)?->control ?? $fallback ?? throw $exception;
+            return $this->experiments()->find($experiment)->control ?? $fallback ?? throw $exception;
         } catch (Throwable) {
             return $fallback ?? throw $exception;
         }

@@ -346,6 +346,8 @@ varies by assignment.
 ## Testing
 
 ```bash
-composer test
-cd js && npm test
+composer test      # PHP tests
+composer lint      # code style
+composer analyse   # static analysis
+cd js && npm test  # JavaScript tests
 ```

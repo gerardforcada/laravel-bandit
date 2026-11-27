@@ -4,6 +4,7 @@ namespace Forcada\Bandit\View\Components;
 
 use Forcada\Bandit\Bandit;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\View as ViewFactory;
 use Illuminate\View\Component;
 
 /**
@@ -24,6 +25,6 @@ final class Experiment extends Component
 
     public function render(): View
     {
-        return view('bandit::components.experiment');
+        return ViewFactory::make('bandit::components.experiment');
     }
 }
