@@ -1,0 +1,6 @@
+[
+    {"assignments": {"pricing": "a", "home-hero": "b"}, "value": "home-hero.b~pricing.a"},
+    {"assignments": {"x": "y"}, "value": "x.y"},
+    {"assignments": {}, "value": ""},
+    {"assignments": {"Zeta": "a", "alpha": "b", "Beta_2": "c-1"}, "value": "Beta_2.c-1~Zeta.a~alpha.b"}
+]

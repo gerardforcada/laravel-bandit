@@ -1,0 +1,30 @@
+<?php
+
+namespace Forcada\Bandit\Facades;
+
+use Illuminate\Support\Facades\Facade;
+
+/**
+ * @method static string variant(string $experiment, ?string $fallback = null)
+ * @method static bool is(string $experiment, string $variant, ?string $fallback = null)
+ * @method static bool shows(string $experiment, string $variant, ?string $fallback = null)
+ * @method static void impression(string $experiment)
+ * @method static void reward(string $goal, float $value = 1.0)
+ * @method static array<string, string> assignments(?array $experiments = null)
+ * @method static string cacheKey()
+ * @method static bool cacheable()
+ * @method static string marker(string $experiment, ?string $variant = null)
+ * @method static array<string, array<string, mixed>> snapshots()
+ * @method static void define(string $name, array $definition)
+ * @method static void extend(string $driver, \Closure $creator)
+ * @method static bool enabled()
+ *
+ * @see \Forcada\Bandit\Bandit
+ */
+class Bandit extends Facade
+{
+    protected static function getFacadeAccessor(): string
+    {
+        return \Forcada\Bandit\Bandit::class;
+    }
+}

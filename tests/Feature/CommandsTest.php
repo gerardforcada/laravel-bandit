@@ -1,0 +1,103 @@
+<?php
+
+use Forcada\Bandit\Contracts\SnapshotStore;
+use Forcada\Bandit\Contracts\StatsStore;
+use Forcada\Bandit\Facades\Bandit;
+use Illuminate\Console\Scheduling\Schedule;
+
+it('learns every experiment', function () {
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'purchase', 'rules' => ['winner_above' => 0.95]]);
+    $stats = $this->app->make(StatsStore::class);
+    $stats->record('pricing', '*', 'x', impressions: 4000, rewards: 100, rewardSum: 100, rewardSquares: 100);
+    $stats->record('pricing', '*', 'y', impressions: 4000, rewards: 400, rewardSum: 400, rewardSquares: 400);
+
+    $this->artisan('bandit:learn')
+        ->expectsOutputToContain('hero: a 3')
+        ->expectsOutputToContain('pricing: x 0.0% (retired), y 100.0% (winner)')
+        ->assertSuccessful();
+
+    $snapshots = $this->app->make(SnapshotStore::class);
+
+    expect($snapshots->get('hero')->payload['*'])->toHaveKeys(['a', 'b', 'c'])
+        ->and($snapshots->get('pricing')->payload['*']['y'])->toBe(['weight' => 1.0, 'status' => 'winner']);
+});
+
+it('learns a single experiment', function () {
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'purchase']);
+
+    $this->artisan('bandit:learn', ['experiment' => 'pricing'])->assertSuccessful();
+
+    expect($this->app->make(SnapshotStore::class)->get('pricing'))->not->toBeNull()
+        ->and($this->app->make(SnapshotStore::class)->get('hero'))->toBeNull();
+});
+
+it('flushes the buffer before learning', function () {
+    $this->reconfigure(['bandit.stats.driver' => 'buffered']);
+    $stats = $this->app->make(StatsStore::class);
+
+    $this->travelTo('2026-11-27 10:00:03');
+    $stats->record('hero', '*', 'b', impressions: 3000, rewards: 900);
+    $stats->record('hero', '*', 'a', impressions: 3000, rewards: 30);
+    $stats->record('hero', '*', 'c', impressions: 3000, rewards: 30);
+    $this->travelTo('2026-11-27 10:00:20');
+
+    $this->artisan('bandit:learn')->assertSuccessful();
+
+    expect($this->app->make(SnapshotStore::class)->get('hero')->payload['*']['b']['weight'])->toBeGreaterThan(0.99);
+});
+
+it('flushes on demand', function () {
+    $this->reconfigure(['bandit.stats.driver' => 'buffered']);
+    $this->travelTo('2026-11-27 10:00:03');
+    $this->app->make(StatsStore::class)->record('hero', '*', 'b', impressions: 2);
+    $this->travelTo('2026-11-27 10:00:20');
+
+    $this->artisan('bandit:flush')->assertSuccessful();
+
+    expect($this->stats('b')['impressions'])->toBe(2);
+});
+
+it('fails on an unknown policy', function () {
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'purchase', 'policy' => 'nope']);
+
+    $this->artisan('bandit:learn');
+})->throws(InvalidArgumentException::class);
+
+it('uses the policy each experiment asks for', function () {
+    Bandit::define('greedy', ['variants' => ['x', 'y'], 'goal' => 'g', 'policy' => 'epsilon_greedy', 'options' => ['epsilon' => 0.2]]);
+    Bandit::define('bound', ['variants' => ['x', 'y'], 'goal' => 'g', 'policy' => 'ucb1']);
+    $stats = $this->app->make(StatsStore::class);
+
+    foreach (['greedy', 'bound'] as $experiment) {
+        $stats->record($experiment, '*', 'x', impressions: 5000, rewards: 100);
+        $stats->record($experiment, '*', 'y', impressions: 5000, rewards: 900);
+    }
+
+    $this->artisan('bandit:learn')->assertSuccessful();
+    $snapshots = $this->app->make(SnapshotStore::class);
+
+    expect($snapshots->get('greedy')->payload['*']['y']['weight'])->toBe(0.9)
+        ->and($snapshots->get('bound')->payload['*']['y']['weight'])->toBe(1.0);
+});
+
+it('schedules learning every minute on one server', function () {
+    $event = collect($this->app->make(Schedule::class)->events())
+        ->first(fn ($event) => str_contains($event->command, 'bandit:learn'));
+
+    expect($event)->not->toBeNull()
+        ->and($event->expression)->toBe('* * * * *')
+        ->and($event->onOneServer)->toBeTrue()
+        ->and($event->withoutOverlapping)->toBeTrue();
+});
+
+it('leaves the scheduler alone when asked to', function () {
+    $this->reconfigure(['bandit.learn.schedule' => false]);
+    $this->app->forgetInstance(Schedule::class);
+
+    $events = collect($this->app->make(Schedule::class)->events())
+        ->filter(fn ($event) => str_contains($event->command, 'bandit:learn'));
+
+    expect($events)->toBeEmpty();
+
+    $this->artisan('bandit:learn')->assertSuccessful();
+});
