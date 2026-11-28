@@ -52,7 +52,7 @@ final class Sampler
         $d = $shape - 1.0 / 3.0;
         $c = 1.0 / sqrt(9.0 * $d);
 
-        while (true) {
+        do {
             do {
                 $x = $this->normal();
                 $v = 1.0 + $c * $x;
@@ -60,11 +60,9 @@ final class Sampler
 
             $v = $v * $v * $v;
             $u = 1.0 - $this->uniform();
+        } while (log($u) >= 0.5 * $x * $x + $d - $d * $v + $d * log($v));
 
-            if (log($u) < 0.5 * $x * $x + $d - $d * $v + $d * log($v)) {
-                return $d * $v;
-            }
-        }
+        return $d * $v;
     }
 
     public function beta(float $alpha, float $beta): float

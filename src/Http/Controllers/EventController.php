@@ -23,11 +23,13 @@ final class EventController
         }
 
         foreach ($events as $event) {
-            match ($event['type'] ?? null) {
-                'impression' => $this->impression($bandit, $event),
-                'reward' => $this->reward($bandit, $event),
-                default => null,
-            };
+            $type = is_array($event) ? ($event['type'] ?? null) : null;
+
+            if ($type === 'impression') {
+                $this->impression($bandit, $event);
+            } elseif ($type === 'reward') {
+                $this->reward($bandit, $event);
+            }
         }
 
         $response = new Response('', 204);

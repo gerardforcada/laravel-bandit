@@ -23,7 +23,7 @@ final class Ucb1 implements Allocator
 
         $total = array_sum(array_map(fn (ArmStats $arm) => $arm->impressions, $arms));
         $means = array_map(fn (ArmStats $arm) => $arm->mean($experiment->reward), $arms);
-        $scale = max(max($means), 0.0) > 1.0 ? max($means) : 1.0;
+        $scale = max(max($means), 1.0);
         $scores = [];
 
         foreach ($arms as $name => $arm) {

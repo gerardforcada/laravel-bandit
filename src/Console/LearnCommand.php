@@ -31,11 +31,10 @@ final class LearnCommand extends Command
 
         $seconds = max((int) $this->option('every'), 1);
 
-        if (extension_loaded('pcntl')) {
-            $this->trap([SIGTERM, SIGINT], function (): void {
-                $this->running = false;
-            });
-        }
+        // Laravel registers the handler only where signals are available.
+        $this->trap(fn () => [SIGTERM, SIGINT], function (): void {
+            $this->running = false;
+        });
 
         // A long-lived process outlives database hiccups: report and try again next time.
         while ($this->running) {

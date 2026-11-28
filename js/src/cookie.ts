@@ -6,7 +6,7 @@ const PAIR = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/;
  */
 export function encodeAssignments(assignments: Record<string, string>): string {
     return Object.keys(assignments)
-        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        .sort((a, b) => (a < b ? -1 : 1))
         .map((experiment) => `${experiment}.${assignments[experiment]}`)
         .join('~');
 }

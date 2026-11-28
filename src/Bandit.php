@@ -87,7 +87,7 @@ class Bandit
      */
     public function impression(string $experiment): void
     {
-        if (($this->config['impressions'] ?? 'server') !== 'server') {
+        if ($this->config['impressions'] !== 'server') {
             return;
         }
 
@@ -213,7 +213,7 @@ class Bandit
      */
     public function marker(string $experiment, ?string $variant = null): string
     {
-        if (($this->config['impressions'] ?? 'server') !== 'client') {
+        if ($this->config['impressions'] !== 'client') {
             return '';
         }
 
@@ -270,7 +270,7 @@ class Bandit
 
     public function enabled(): bool
     {
-        return (bool) ($this->config['enabled'] ?? true);
+        return (bool) $this->config['enabled'];
     }
 
     private function choose(Experiment $experiment): string
@@ -338,10 +338,12 @@ class Bandit
         $this->container->make(ExceptionHandler::class)->report($exception);
 
         try {
-            return $this->experiments()->find($experiment)->control ?? $fallback ?? throw $exception;
+            $control = $this->experiments()->find($experiment)?->control;
         } catch (Throwable) {
-            return $fallback ?? throw $exception;
+            $control = null;
         }
+
+        return $control ?? $fallback ?? throw $exception;
     }
 
     /**
@@ -379,7 +381,7 @@ class Bandit
         return $this->visitors[$request] ??= new VisitorState(
             $request,
             $application->make(QueueingFactory::class),
-            ($this->config['bots']['exclude'] ?? true) ? $this->container->make(BotDetector::class) : null,
+            $this->config['bots']['exclude'] ? $this->container->make(BotDetector::class) : null,
             $this->config['cookie'],
         );
     }

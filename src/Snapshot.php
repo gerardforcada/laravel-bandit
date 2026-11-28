@@ -41,13 +41,7 @@ final readonly class Snapshot
      */
     public static function fromArray(array $data): self
     {
-        return new self(
-            (string) $data['experiment'],
-            (string) $data['type'],
-            (int) $data['version'],
-            (string) $data['control'],
-            (array) $data['payload'],
-        );
+        return new self($data['experiment'], $data['type'], $data['version'], $data['control'], $data['payload']);
     }
 
     /**

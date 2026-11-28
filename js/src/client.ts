@@ -122,7 +122,8 @@ export class Bandit {
     /** Report the impressions the application marked in the page. */
     track(root: ParentNode = document): void {
         for (const marker of root.querySelectorAll('[data-bandit-impression]')) {
-            const [experiment, variant] = (marker.getAttribute('data-bandit-impression') ?? '').split('.');
+            // The selector only matches elements that carry the attribute.
+            const [experiment, variant] = marker.getAttribute('data-bandit-impression')!.split('.');
 
             if (experiment && variant) {
                 this.impression(experiment, variant);

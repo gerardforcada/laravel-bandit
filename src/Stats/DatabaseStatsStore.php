@@ -61,8 +61,8 @@ final class DatabaseStatsStore implements StatsStore
             ->map(fn (object $row) => new Bucket(
                 $row->segment,
                 $row->variant,
-                (int) $row->bucket,
-                new ArmStats((float) $row->impressions, (float) $row->rewards, (float) $row->reward_sum, (float) $row->reward_squares),
+                $row->bucket,
+                new ArmStats($row->impressions, $row->rewards, $row->reward_sum, $row->reward_squares),
             ))
             ->all();
     }

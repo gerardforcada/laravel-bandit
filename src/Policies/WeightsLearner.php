@@ -134,11 +134,12 @@ final class WeightsLearner implements Learner
             }
         }
 
-        if ($experiment->winnerAbove !== null) {
-            $active = array_keys(array_filter($statuses, fn (VariantStatus $status) => $status === VariantStatus::Active));
+        // A retired variant has been judged already, so asking every variant to be judged
+        // asks it of the ones still serving.
+        if ($experiment->winnerAbove !== null && array_filter(array_keys($arms), $judged) === array_keys($arms)) {
             $winner = array_keys($best, max($best), true)[0];
 
-            if ($best[$winner] >= $experiment->winnerAbove && array_filter($active, $judged) === $active) {
+            if ($best[$winner] >= $experiment->winnerAbove) {
                 $statuses = array_map(fn () => VariantStatus::Retired, $statuses);
                 $statuses[$winner] = VariantStatus::Winner;
             }

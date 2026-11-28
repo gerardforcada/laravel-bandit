@@ -15,7 +15,7 @@ export const weightedSelector: Selector = {
         const all = entries(snapshot);
         const names = Object.keys(all)
             .filter((name) => all[name]!.weight > 0 && all[name]!.status !== 'retired')
-            .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+            .sort((a, b) => (a < b ? -1 : 1));
 
         if (names.length === 0) {
             return snapshot.control;
