@@ -45,7 +45,7 @@ final class ProbabilityOfBest
             $wins[$best]++;
         }
 
-        return array_map(fn (int $count) => $count / $draws, $wins);
+        return array_map(fn (int $count) => fdiv($count, $draws), $wins);
     }
 
     /**

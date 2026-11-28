@@ -156,9 +156,13 @@ final class VisitorState
         return $this->assignments;
     }
 
+    /**
+     * A cookie's value, when it is a plain one. Browsers can be made to send a list
+     * under a cookie's name; that is treated as no cookie at all.
+     */
     private function read(string $name): ?string
     {
-        $value = $this->request->cookies->get($name);
+        $value = $this->request->cookies->all()[$name] ?? null;
 
         return is_string($value) && $value !== '' ? $value : null;
     }

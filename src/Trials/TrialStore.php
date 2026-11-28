@@ -45,9 +45,7 @@ final class TrialStore
     {
         $trial = $this->cache->get($this->key('trial', $experiment, $visitor));
 
-        return is_array($trial)
-            ? new Trial((string) $trial['variant'], (string) $trial['segment'], (int) $trial['started_at'])
-            : null;
+        return is_array($trial) ? new Trial($trial['variant'], $trial['segment'], $trial['started_at']) : null;
     }
 
     /**
@@ -55,12 +53,11 @@ final class TrialStore
      */
     public function convert(Experiment $experiment, string $visitor, Trial $trial): bool
     {
-        $remaining = max($trial->startedAt + $experiment->window - Clock::now(), 1);
-
+        // Named after the trial, so a later trial of the same visitor has its own.
         return $this->cache->add(
-            $this->key('converted', $experiment, $visitor).':'.$trial->startedAt,
+            $this->key('converted', $experiment, $visitor).":{$trial->variant}:{$trial->startedAt}",
             1,
-            $remaining,
+            $experiment->window,
         );
     }
 
