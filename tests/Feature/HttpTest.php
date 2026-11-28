@@ -1,6 +1,7 @@
 <?php
 
 use Forcada\Bandit\Facades\Bandit;
+use Forcada\Bandit\Http\TrialCookie;
 use Forcada\Bandit\Tests\TestCase;
 use Illuminate\Support\Facades\Blade;
 
@@ -98,12 +99,36 @@ it('rejects malformed beacons', function (string $body) {
     $this->call('POST', '/bandit/events', content: $body)->assertStatus(422);
 })->with(['', 'nope', '{"events":"x"}', '[]', json_encode(['events' => array_fill(0, 51, ['type' => 'reward', 'goal' => 'signup'])])]);
 
-it('sets no cookies from the events endpoint', function () {
+it('sets no cookies for a beacon that counts nothing', function () {
     $this->weights(['a' => 0.5, 'b' => 0.5, 'c' => 0]);
 
     $response = $this->beacon([['type' => 'impression', 'experiment' => 'hero', 'variant' => 'b']], visitor: null);
 
     expect($response->headers->has('Set-Cookie'))->toBeFalse();
+});
+
+it('answers a counted beacon with the trial cookie', function () {
+    $this->weights(['a' => 0.5, 'b' => 0.5, 'c' => 0]);
+    $this->travelTo('2026-11-27 10:00:00');
+
+    $response = $this->beacon([['type' => 'impression', 'experiment' => 'hero', 'variant' => 'b']]);
+    $cookie = $response->getCookie('bandit_seen', false);
+
+    expect($cookie->getValue())->toBe('hero.b.'.(strtotime('2026-11-27 10:00:00 UTC') + 86400))
+        ->and($cookie->isHttpOnly())->toBeFalse()
+        ->and($this->cookie($response, 'bandit_vid'))->toBeNull();
+});
+
+it('skips the trial store for a beacon the cookie already covers', function () {
+    $this->weights(['a' => 0.5, 'b' => 0.5, 'c' => 0]);
+
+    $response = $this->beacon(
+        [['type' => 'impression', 'experiment' => 'hero', 'variant' => 'b']],
+        seen: ['hero' => ['variant' => 'b', 'until' => time() + 600]],
+    );
+
+    expect($this->stats('b')['impressions'])->toBe(0)
+        ->and($response->headers->has('Set-Cookie'))->toBeFalse();
 });
 
 it('keeps freshly assigned responses out of shared caches', function () {
@@ -127,18 +152,20 @@ it('keeps bot responses out of shared caches', function () {
     expect($bot->headers->get('Cache-Control'))->toContain('no-store');
 });
 
-it('keeps responses that set the visitor id out of shared caches', function () {
+it('keeps responses that set a cookie of the visitor out of shared caches', function () {
     $this->weights(['a' => 0, 'b' => 1, 'c' => 0]);
     $this->app['router']->middleware(['web', 'bandit.cache'])->get('/cached-component', fn () => Blade::render(
         '<x-bandit name="hero"><x-slot:b>BBB</x-slot></x-bandit>',
     ));
 
-    $withoutId = $this->visit('/cached-component', ['hero' => 'b'], visitor: null);
-    $withId = $this->visit('/cached-component', ['hero' => 'b']);
+    $first = $this->visit('/cached-component', ['hero' => 'b'], visitor: null);
+    $seen = TrialCookie::decode($this->cookie($first, 'bandit_seen'));
+    $later = $this->visit('/cached-component', ['hero' => 'b'], $this->cookie($first, 'bandit_vid'), seen: $seen);
 
-    expect($this->cookie($withoutId, 'bandit_vid'))->not->toBeNull()
-        ->and($withoutId->headers->get('Cache-Control'))->toContain('no-store')
-        ->and($withId->headers->get('Cache-Control'))->not->toContain('no-store');
+    expect($this->cookie($first, 'bandit_vid'))->not->toBeNull()
+        ->and($first->headers->get('Cache-Control'))->toContain('no-store')
+        ->and($later->headers->get('Cache-Control'))->not->toContain('no-store')
+        ->and($this->cookie($later, 'bandit_seen'))->toBeNull();
 });
 
 it('leaves pages cacheable in client mode whoever asks', function () {

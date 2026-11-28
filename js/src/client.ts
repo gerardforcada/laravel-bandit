@@ -1,4 +1,4 @@
-import { type CookieOptions, decodeAssignments, defaultCookie, encodeAssignments, readCookie, writeCookie } from './cookie.js';
+import { type CookieOptions, decodeAssignments, decodeTrials, defaultCookie, encodeAssignments, readCookie, writeCookie } from './cookie.js';
 import { resolve } from './selector.js';
 import type { Snapshot } from './types.js';
 
@@ -93,11 +93,20 @@ export class Bandit {
         }));
     }
 
-    /** Report that the visitor saw a variant. Each one is reported once per page. */
+    /**
+     * Report that the visitor saw a variant. Each one is reported once per page, and not
+     * at all while the application's cookie shows it already counted the impression.
+     */
     impression(experiment: string, variant?: string | null): void {
         const shown = variant ?? this.peek(experiment);
 
         if (!shown || this.reported.has(`${experiment}.${shown}`)) {
+            return;
+        }
+
+        const counted = decodeTrials(readCookie(this.cookie.trials))[experiment];
+
+        if (counted && counted.variant === shown && counted.until > Date.now() / 1000) {
             return;
         }
 

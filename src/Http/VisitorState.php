@@ -2,11 +2,13 @@
 
 namespace Forcada\Bandit\Http;
 
+use Forcada\Bandit\Clock;
 use Forcada\Bandit\Context;
 use Forcada\Bandit\Contracts\BotDetector;
 use Illuminate\Contracts\Cookie\QueueingFactory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Cookie;
 
 /**
  * The visitor behind one request: identity, bot flag and the assignments held in cookies.
@@ -22,10 +24,16 @@ final class VisitorState
     /** @var array<string, string> */
     private array $assignments;
 
+    /** @var array<string, array{variant: string, until: int}> */
+    private array $trials;
+
+    /** @var array<string, Cookie> */
+    private array $queued = [];
+
     private bool $personal = false;
 
     /**
-     * @param  array{name: string, visitor: string, lifetime: int, path: string, domain: ?string, secure: ?bool, same_site: ?string}  $cookie
+     * @param  array{name: string, visitor: string, trials: string, lifetime: int, path: string, domain: ?string, secure: ?bool, same_site: ?string}  $cookie
      */
     public function __construct(
         private readonly Request $request,
@@ -34,6 +42,7 @@ final class VisitorState
         private readonly array $cookie,
     ) {
         $this->assignments = AssignmentCookie::decode($this->read($cookie['name']));
+        $this->trials = TrialCookie::decode($this->read($cookie['trials']));
     }
 
     /**
@@ -90,6 +99,39 @@ final class VisitorState
     }
 
     /**
+     * Whether the visitor's cookie shows an open trial for this variant.
+     */
+    public function seen(string $experiment, string $variant): bool
+    {
+        $trial = $this->trials[$experiment] ?? null;
+
+        return $trial !== null && $trial['variant'] === $variant && $trial['until'] > Clock::now();
+    }
+
+    /**
+     * Remember in the visitor's cookie that a trial is open until the given time.
+     */
+    public function markSeen(string $experiment, string $variant, int $until): void
+    {
+        $now = Clock::now();
+
+        $this->trials = array_filter($this->trials, fn (array $trial) => $trial['until'] > $now);
+        $this->trials[$experiment] = ['variant' => $variant, 'until' => $until];
+
+        $this->queue($this->cookie['trials'], TrialCookie::encode($this->trials));
+    }
+
+    /**
+     * The cookies this request sets, for responses that do not send queued cookies.
+     *
+     * @return list<Cookie>
+     */
+    public function queued(): array
+    {
+        return array_values($this->queued);
+    }
+
+    /**
      * Record that the response is specific to this visitor.
      */
     public function markPersonal(): void
@@ -125,7 +167,7 @@ final class VisitorState
     {
         $this->personal = true;
 
-        $this->cookies->queue($this->cookies->make(
+        $this->queued[$name] = $this->cookies->make(
             $name,
             $value,
             $this->cookie['lifetime'],
@@ -135,6 +177,8 @@ final class VisitorState
             false,
             false,
             $this->cookie['same_site'],
-        ));
+        );
+
+        $this->cookies->queue($this->queued[$name]);
     }
 }

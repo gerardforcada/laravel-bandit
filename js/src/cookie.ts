@@ -25,11 +25,33 @@ export function decodeAssignments(value: string | null | undefined): Record<stri
     return assignments;
 }
 
+const TRIAL = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([0-9]{1,12})$/;
+
+/**
+ * Decodes the trials the application says the visitor has open, by experiment. `until`
+ * is the unix time the trial stops taking rewards.
+ */
+export function decodeTrials(value: string | null | undefined): Record<string, { variant: string; until: number }> {
+    const trials: Record<string, { variant: string; until: number }> = {};
+
+    for (const entry of (value ?? '').split('~')) {
+        const match = TRIAL.exec(entry);
+
+        if (match) {
+            trials[match[1]!] = { variant: match[2]!, until: Number(match[3]) };
+        }
+    }
+
+    return trials;
+}
+
 export interface CookieOptions {
     /** Cookie holding the assignments. */
     name: string;
     /** Cookie holding the visitor id. */
     visitor: string;
+    /** Cookie in which the application notes the impressions it already counted. */
+    trials: string;
     /** Days the cookies live. */
     lifetime: number;
     path: string;
@@ -40,6 +62,7 @@ export interface CookieOptions {
 export const defaultCookie: CookieOptions = {
     name: 'bandit',
     visitor: 'bandit_vid',
+    trials: 'bandit_seen',
     lifetime: 30,
     path: '/',
     domain: null,

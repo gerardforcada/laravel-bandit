@@ -30,7 +30,14 @@ final class EventController
             };
         }
 
-        return new Response('', 204);
+        $response = new Response('', 204);
+
+        // No cookie middleware runs here, so the trial cookie is attached by hand.
+        foreach ($bandit->cookies() as $cookie) {
+            $response->headers->setCookie($cookie);
+        }
+
+        return $response;
     }
 
     /**

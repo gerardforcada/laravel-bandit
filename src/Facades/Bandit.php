@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static array<string, string> assignments(list<string>|null $experiments = null)
  * @method static string cacheKey()
  * @method static bool cacheable()
+ * @method static list<\Symfony\Component\HttpFoundation\Cookie> cookies()
  * @method static string marker(string $experiment, ?string $variant = null)
  * @method static array<string, array<string, mixed>> snapshots()
  * @method static void define(string $name, array<string, mixed> $definition)

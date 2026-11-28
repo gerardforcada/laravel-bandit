@@ -160,3 +160,53 @@ it('learns from what was recorded', function () {
 
     expect($counts['b'])->toBeGreaterThan(95);
 });
+
+it('notes the open trial in a cookie', function () {
+    $this->travelTo('2026-11-27 10:00:00');
+
+    $response = $this->visit('/component', ['hero' => 'b']);
+
+    expect($this->cookie($response, 'bandit_seen'))->toBe('hero.b.'.(strtotime('2026-11-27 10:00:00 UTC') + 86400));
+});
+
+it('does not ask the trial store while the cookie shows an open trial', function () {
+    // A visitor the trial store has never seen: only the cookie can stop the count.
+    $response = $this->visit('/component', ['hero' => 'b'], visitor: null, seen: ['hero' => ['variant' => 'b', 'until' => time() + 600]]);
+
+    expect($this->stats('b')['impressions'])->toBe(0)
+        ->and($this->cookie($response, 'bandit_seen'))->toBeNull()
+        ->and($this->cookie($response, 'bandit_vid'))->toBeNull();
+});
+
+it('counts again when the cookie has expired or names another variant', function (array $seen) {
+    $this->visit('/component', ['hero' => 'b'], seen: $seen);
+
+    expect($this->stats('b')['impressions'])->toBe(1);
+})->with([
+    'expired' => [['hero' => ['variant' => 'b', 'until' => 1]]],
+    'another variant' => [['hero' => ['variant' => 'c', 'until' => 4102444800]]],
+    'another experiment' => [['pricing' => ['variant' => 'b', 'until' => 4102444800]]],
+]);
+
+it('restores a lost cookie with the end of the trial already open', function () {
+    $this->travelTo('2026-11-27 10:00:00');
+    $this->visit('/component', ['hero' => 'b']);
+    $this->travelTo('2026-11-27 13:00:00');
+
+    $response = $this->visit('/component', ['hero' => 'b']);
+
+    expect($this->stats('b')['impressions'])->toBe(1)
+        ->and($this->cookie($response, 'bandit_seen'))->toBe('hero.b.'.(strtotime('2026-11-27 10:00:00 UTC') + 86400));
+});
+
+it('keeps the trials of other experiments in the cookie and drops expired ones', function () {
+    $this->travelTo('2026-11-27 10:00:00');
+    $now = strtotime('2026-11-27 10:00:00 UTC');
+
+    $response = $this->visit('/component', ['hero' => 'b'], seen: [
+        'pricing' => ['variant' => 'x', 'until' => $now + 50],
+        'old' => ['variant' => 'y', 'until' => $now - 50],
+    ]);
+
+    expect($this->cookie($response, 'bandit_seen'))->toBe('hero.b.'.($now + 86400).'~pricing.x.'.($now + 50));
+});

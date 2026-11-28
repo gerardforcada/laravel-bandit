@@ -71,7 +71,7 @@ final class BanditServiceProvider extends ServiceProvider
         }
 
         $cookie = $this->app['config']['bandit.cookie'];
-        EncryptCookies::except([$cookie['name'], $cookie['visitor']]);
+        EncryptCookies::except([$cookie['name'], $cookie['visitor'], $cookie['trials']]);
 
         $this->app->make(Router::class)->aliasMiddleware('bandit.cache', GuardSharedCaches::class);
 

@@ -1,0 +1,5 @@
+[
+    {"trials": {"pricing": {"variant": "a", "until": 1800000000}, "home-hero": {"variant": "b", "until": 1800086400}}, "value": "home-hero.b.1800086400~pricing.a.1800000000"},
+    {"trials": {"x": {"variant": "y", "until": 1}}, "value": "x.y.1"},
+    {"trials": {}, "value": ""}
+]

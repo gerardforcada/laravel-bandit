@@ -157,8 +157,12 @@ return [
     ],
 
     'cookie' => [
+        // Variants the visitor holds. The same for everyone holding the same variants.
         'name' => 'bandit',
+        // Random id of the visitor.
         'visitor' => 'bandit_vid',
+        // Impressions already counted, so repeat views cost nothing.
+        'trials' => 'bandit_seen',
         // Minutes.
         'lifetime' => 43200,
         'path' => '/',

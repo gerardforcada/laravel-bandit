@@ -6,6 +6,7 @@ use Forcada\Bandit\BanditServiceProvider;
 use Forcada\Bandit\Contracts\SnapshotStore;
 use Forcada\Bandit\Facades\Bandit;
 use Forcada\Bandit\Http\AssignmentCookie;
+use Forcada\Bandit\Http\TrialCookie;
 use Forcada\Bandit\Snapshot;
 use Forcada\Bandit\Stats\DatabaseStatsStore;
 use Forcada\Bandit\Trainer;
@@ -88,12 +89,14 @@ abstract class TestCase extends Orchestra
      * A request from a browser that already holds these cookies.
      *
      * @param  array<string, string>  $assignments
+     * @param  array<string, array{variant: string, until: int}>  $seen
      */
-    protected function visit(string $uri, array $assignments = [], ?string $visitor = self::VISITOR, string $agent = self::BROWSER): TestResponse
+    protected function visit(string $uri, array $assignments = [], ?string $visitor = self::VISITOR, string $agent = self::BROWSER, array $seen = []): TestResponse
     {
         $cookies = array_filter([
             'bandit' => AssignmentCookie::encode($assignments),
             'bandit_vid' => $visitor,
+            'bandit_seen' => TrialCookie::encode($seen),
         ]);
 
         $this->app['cookie']->flushQueuedCookies();
@@ -106,15 +109,16 @@ abstract class TestCase extends Orchestra
      * A beacon from a browser that already holds these cookies.
      *
      * @param  list<array<string, mixed>>  $events
+     * @param  array<string, array{variant: string, until: int}>  $seen
      */
-    protected function beacon(array $events, ?string $visitor = self::VISITOR, string $agent = self::BROWSER): TestResponse
+    protected function beacon(array $events, ?string $visitor = self::VISITOR, string $agent = self::BROWSER, array $seen = []): TestResponse
     {
         $this->app['cookie']->flushQueuedCookies();
 
         return $this->call(
             'POST',
             '/bandit/events',
-            cookies: array_filter(['bandit_vid' => $visitor]),
+            cookies: array_filter(['bandit_vid' => $visitor, 'bandit_seen' => TrialCookie::encode($seen)]),
             server: ['HTTP_USER_AGENT' => $agent, 'CONTENT_TYPE' => 'text/plain'],
             content: json_encode(['events' => $events]),
         );

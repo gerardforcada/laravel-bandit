@@ -171,6 +171,24 @@ describe('reporting', () => {
         expect(cookies().bandit_vid).toBe('7b0e6a52-0b0e-4c59-9f1c-2f6f6f0c1a11');
     });
 
+    it('reports nothing while the application says the impression is counted', async () => {
+        const sent = fakeBeacon();
+        const soon = Math.floor(Date.now() / 1000) + 600;
+        document.cookie = `bandit_seen=hero.b.${soon}~plan.x.1~video.a.${soon}; Path=/`;
+        const bandit = new Bandit({ assignments: { hero: 'b', plan: 'x', video: 'c' } });
+
+        bandit.impression('hero');
+        bandit.impression('plan');
+        bandit.impression('video');
+        await tick();
+
+        // hero is covered; plan's trial has ended; video is covered for another variant.
+        expect(sent[0]!.events).toEqual([
+            { type: 'impression', experiment: 'plan', variant: 'x' },
+            { type: 'impression', experiment: 'video', variant: 'c' },
+        ]);
+    });
+
     it('reports nothing for an experiment without a variant', async () => {
         const sent = fakeBeacon();
         const bandit = new Bandit({ snapshots: {} });

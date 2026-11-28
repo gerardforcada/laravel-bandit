@@ -16,24 +16,29 @@ final class TrialStore
     public function __construct(private readonly Repository $cache) {}
 
     /**
-     * Open a trial. False when the visitor already has one for this variant.
+     * The visitor's trial for this variant, opened now unless one is already open.
+     *
+     * @return array{0: Trial, 1: bool} the trial, and whether it was opened by this call
      */
-    public function open(Experiment $experiment, string $visitor, string $variant, string $segment): bool
+    public function open(Experiment $experiment, string $visitor, string $variant, string $segment): array
     {
         $key = $this->key('trial', $experiment, $visitor);
-        $trial = ['variant' => $variant, 'segment' => $segment, 'started_at' => Clock::now()];
+        $trial = new Trial($variant, $segment, Clock::now());
+        $data = ['variant' => $variant, 'segment' => $segment, 'started_at' => $trial->startedAt];
 
-        if ($this->cache->add($key, $trial, $experiment->window)) {
-            return true;
+        if ($this->cache->add($key, $data, $experiment->window)) {
+            return [$trial, true];
         }
 
-        if ($this->current($experiment, $visitor)?->variant === $variant) {
-            return false;
+        $current = $this->current($experiment, $visitor);
+
+        if ($current?->variant === $variant) {
+            return [$current, false];
         }
 
-        $this->cache->put($key, $trial, $experiment->window);
+        $this->cache->put($key, $data, $experiment->window);
 
-        return true;
+        return [$trial, true];
     }
 
     public function current(Experiment $experiment, string $visitor): ?Trial

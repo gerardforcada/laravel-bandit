@@ -20,6 +20,7 @@ use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Cookie\QueueingFactory;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Cookie;
 use Throwable;
 use WeakMap;
 
@@ -95,8 +96,8 @@ class Bandit
             $visitor = $this->visitor();
             $variant = $visitor->assignment($experiment);
 
-            if ($variant !== null && $this->tracks($definition, $visitor)) {
-                $this->recordImpression($definition, $visitor->visitorId(), $variant, $visitor->context());
+            if ($variant !== null && $this->tracks($definition, $visitor) && ! $visitor->seen($experiment, $variant)) {
+                $this->recordImpression($definition, $visitor, $visitor->visitorId(), $variant);
             }
         });
     }
@@ -111,15 +112,14 @@ class Bandit
             $visitor = $this->visitor();
             $visitorId = $visitor->knownVisitorId();
 
-            if ($definition === null || $visitorId === null || ! $this->tracks($definition, $visitor)) {
+            if ($definition === null || $visitorId === null || ! $this->tracks($definition, $visitor) || $visitor->seen($experiment, $variant)) {
                 return;
             }
 
             $snapshot = $this->snapshotStore()->get($experiment);
-            $context = $visitor->context();
 
-            if ($snapshot !== null && $this->selectors()->for($snapshot)->serves($snapshot, $definition, $context, $variant)) {
-                $this->recordImpression($definition, $visitorId, $variant, $context);
+            if ($snapshot !== null && $this->selectors()->for($snapshot)->serves($snapshot, $definition, $visitor->context(), $variant)) {
+                $this->recordImpression($definition, $visitor, $visitorId, $variant);
             }
         });
     }
@@ -196,6 +196,16 @@ class Bandit
     public function cacheable(): bool
     {
         return ! $this->visitor()->personal();
+    }
+
+    /**
+     * The cookies this request sets, for responses that do not send queued cookies.
+     *
+     * @return list<Cookie>
+     */
+    public function cookies(): array
+    {
+        return $this->visitor()->queued();
     }
 
     /**
@@ -303,11 +313,20 @@ class Bandit
         return $this->enabled() && $experiment->enabled && ! $visitor->isBot();
     }
 
-    private function recordImpression(Experiment $experiment, string $visitorId, string $variant, Context $context): void
+    /**
+     * Open the visitor's trial, counting the impression unless one was already open, and
+     * note it in their cookie so later views need not ask the trial store.
+     */
+    private function recordImpression(Experiment $experiment, VisitorState $visitor, string $visitorId, string $variant): void
     {
+        $context = $visitor->context();
         $segment = $context->segment($experiment);
 
-        if (! $this->trials()->open($experiment, $visitorId, $variant, $segment)) {
+        [$trial, $opened] = $this->trials()->open($experiment, $visitorId, $variant, $segment);
+
+        $visitor->markSeen($experiment->name, $variant, $trial->startedAt + $experiment->window);
+
+        if (! $opened) {
             return;
         }
 
