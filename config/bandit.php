@@ -181,8 +181,11 @@ return [
     'routes' => [
         'enabled' => true,
         'prefix' => 'bandit',
-        // Applied to the events endpoint.
-        'middleware' => ['throttle:120,1'],
+        // Applied to the events endpoint, which browsers post impressions and rewards to.
+        // A rate limit per address, such as 'throttle:600,1', also drops the events of
+        // visitors who share one: offices, mobile carriers, or everyone when the
+        // application does not know its proxies.
+        'middleware' => [],
     ],
 
 ];
