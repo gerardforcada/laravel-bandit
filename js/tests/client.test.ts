@@ -83,8 +83,25 @@ describe('choosing a variant', () => {
         expect(cookies()).toEqual({});
     });
 
+    it('chooses from a linear snapshot by the visitor\'s attributes', async () => {
+        const model = (theta: number[]) => ({ theta, inverse: [[0, 0], [0, 0]], proven: true });
+        const linear = {
+            enabled: true,
+            control: 'a',
+            segments: { device: ['mobile'] },
+            type: 'linear',
+            version: 1,
+            payload: { alpha: 1, variants: { a: model([0.3, -0.2]), b: model([0.1, 0.4]) } },
+        };
+
+        expect(new Bandit({ snapshots: { hero: linear }, attributes: { device: 'mobile' } }).peek('hero')).toBe('b');
+        clearCookies();
+        expect(new Bandit({ snapshots: { hero: linear }, attributes: { device: 'desktop' } }).peek('hero')).toBe('a');
+        expect(cookies().bandit).toBe('hero.a');
+    });
+
     it('gives the control for a snapshot type it cannot select from', async () => {
-        const bandit = new Bandit({ snapshots: { hero: { enabled: true, control: 'a', type: 'linear', version: 1, payload: {} } } });
+        const bandit = new Bandit({ snapshots: { hero: { enabled: true, control: 'a', type: 'quantum', version: 1, payload: {} } } });
 
         expect(await bandit.variant('hero')).toBe('a');
     });

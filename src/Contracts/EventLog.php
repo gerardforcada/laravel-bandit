@@ -6,7 +6,8 @@ use Forcada\Bandit\Context;
 use Forcada\Bandit\Experiment;
 
 /**
- * Receives every impression and reward together with the context it happened under.
+ * Receives every counted impression and reward with the segment it belongs to. For a
+ * reward that is the segment its impression was counted in, wherever the reward came from.
  */
 interface EventLog
 {
@@ -14,5 +15,5 @@ interface EventLog
 
     public const REWARD = 'reward';
 
-    public function record(string $type, Experiment $experiment, string $variant, Context $context, float $value = 1.0): void;
+    public function record(string $type, Experiment $experiment, string $variant, string $segment, Context $context, float $value = 1.0): void;
 }

@@ -2,8 +2,10 @@
 
 use Forcada\Bandit\Bots\CrawlerDetectDetector;
 use Forcada\Bandit\Policies\EpsilonGreedy;
+use Forcada\Bandit\Policies\LinUcb;
 use Forcada\Bandit\Policies\ThompsonSampling;
 use Forcada\Bandit\Policies\Ucb1;
+use Forcada\Bandit\Selectors\LinearSelector;
 use Forcada\Bandit\Selectors\WeightedSelector;
 
 return [
@@ -86,6 +88,7 @@ return [
         'thompson' => ThompsonSampling::class,
         'epsilon_greedy' => EpsilonGreedy::class,
         'ucb1' => Ucb1::class,
+        'linucb' => LinUcb::class,
     ],
 
     /*
@@ -93,6 +96,7 @@ return [
     */
     'selectors' => [
         'weights' => WeightedSelector::class,
+        'linear' => LinearSelector::class,
     ],
 
     /*
@@ -121,6 +125,17 @@ return [
             // "auto":    request for apc, octane and array stores, command for the others.
             'flush' => env('BANDIT_BUFFER_FLUSH', 'auto'),
         ],
+    ],
+
+    /*
+    | A record of every counted impression and reward with the segment it came from.
+    |
+    | null:       none.
+    | "database": one row per event in the bandit_events table. It is for analysis and
+    |             export; the policies do not read it. It costs an insert per event.
+    */
+    'events' => [
+        'driver' => env('BANDIT_EVENTS_DRIVER'),
     ],
 
     /*

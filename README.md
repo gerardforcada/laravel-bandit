@@ -50,8 +50,8 @@ In `config/bandit.php`:
 | `goal` | Name of the reward that counts for this experiment. | required |
 | `reward` | `binary` (it happened or not) or `numeric` (an amount, such as revenue). | `binary` |
 | `enabled` | Whether the experiment runs. | `true` |
-| `policy` | `thompson`, `epsilon_greedy` or `ucb1`. | `thompson` |
-| `options` | Policy options: `draws` (Thompson), `epsilon` (epsilon-greedy). | `[]` |
+| `policy` | `thompson`, `epsilon_greedy`, `ucb1` or `linucb`. | `thompson` |
+| `options` | Policy options: `draws` (Thompson), `epsilon` (epsilon-greedy), `alpha` and `lambda` (LinUCB). | `[]` |
 | `attribution_window` | Seconds after an impression during which a reward counts for it. | `86400` |
 | `rules.min_impressions` | Impressions a variant needs before the rules judge it. Until then it gets at most an even share of the traffic. | `100` |
 | `rules.retire_below` | Stop serving a variant whose probability of being the best is below this. | off |
@@ -127,6 +127,36 @@ variant can be the winner for one segment and retired in another.
 Names and values start with a letter and contain letters, digits, `-` and `_`; a value
 cannot be `other`.
 
+### A model instead of separate segments
+
+With many segments, each one takes long to gather enough results of its own. The `linucb`
+policy learns across them instead: for each variant it fits a model of the reward as a
+function of the visitor's attributes, so what mobile visitors from Spain do also informs
+what is expected of mobile visitors and of visitors from Spain.
+
+```php
+'home-hero' => [
+    'variants' => ['original', 'short', 'video'],
+    'goal' => 'signup',
+    'policy' => 'linucb',
+    'segments' => [
+        'device' => ['mobile', 'desktop'],
+        'country' => ['es', 'fr', 'de'],
+    ],
+],
+```
+
+Each visitor gets the variant whose model expects the most of them, counting what the
+model does not know yet in its favour. `options.alpha` (1.0 by default) says how much
+that uncertainty counts; `options.lambda` (1.0) is the ridge that keeps a model defined
+before it has data.
+
+- A variant with fewer than `rules.min_impressions` impressions has no model to trust:
+  each such variant gets an even share of the visitors, and the rest go by the models.
+- `retire_below` and `winner_above` do not apply, since no variant wins for everyone.
+- The models are fitted from the results kept per segment, so the declaration is the
+  same as for segments and no record of single visitors is needed.
+
 ## Rendering variants
 
 Blade component, one slot per variant:
@@ -194,6 +224,8 @@ attribution window is rewarded, once.
 - **`epsilon_greedy`**: a fixed share (`epsilon`, 0.1 by default) is spread over all
   variants and the rest goes to the best so far.
 - **`ucb1`**: all traffic goes to the variant with the highest upper confidence bound.
+- **`linucb`**: each visitor gets the variant a model expects the most of for their
+  attributes; see [A model instead of separate segments](#a-model-instead-of-separate-segments).
 
 A variant with fewer than `rules.min_impressions` impressions gets at most an even share,
 whatever the policy says. A policy is optimistic about a variant it knows nothing about,
@@ -258,6 +290,7 @@ Everything is kept in the database and in Laravel cache stores, each configurabl
 | `stats.driver` | Impressions and rewards. `database` writes each event; `buffered` counts in a cache store (`BANDIT_BUFFER_STORE`) and writes in batches. The default, `auto`, buffers when that store counts in memory (`redis`, `memcached`, `apc`, `octane`) and writes each event otherwise. | The buffer store needs atomic increments. |
 | `trials.store` | Which visitors already counted an impression or reward. | Shared by every server. |
 | `cache.store` | Snapshots and database experiment definitions, for `cache.ttl` seconds. | May be local to each server. |
+| `events.driver` | Off by default. `database` keeps a row per counted impression and reward, with its segment, in `bandit_events`, for analysis or export. | One insert per counted event. Nothing identifying the visitor is stored. |
 
 With several servers, `trials.store` must be a shared store such as `database`, `redis`
 or `memcached`. Per-server stores such as `apc` or `octane` fit `cache.store`.
@@ -461,7 +494,9 @@ varies by assignment.
 
 - **Policies**: add a class to `policies` in the config file. It implements
   `Contracts\Allocator` (a share of traffic per variant) or `Contracts\Learner` (a whole
-  snapshot).
+  snapshot). A learner that produces its own type of snapshot also needs a
+  `Contracts\Selector` under `selectors`, and browsers need the same selector in
+  JavaScript to choose from it.
 - **Experiment drivers**: `Bandit::extend('name', fn ($app) => $repository)` registers a
   `Contracts\ExperimentRepository`.
 - **Bot detection**: set `bots.detector` to a `Contracts\BotDetector`.

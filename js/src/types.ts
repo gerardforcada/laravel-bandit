@@ -11,6 +11,19 @@ export type WeightsPayload = Record<string, Record<string, WeightEntry>>;
 /** What is known about a visitor: attribute => value, for example { device: 'mobile' }. */
 export type Attributes = Record<string, unknown>;
 
+/** One variant's model in a "linear" snapshot. */
+export interface LinearModel {
+    theta: number[];
+    inverse: number[][];
+    /** Whether the variant has been seen enough for its model to be trusted. */
+    proven: boolean;
+}
+
+export interface LinearPayload {
+    alpha?: number;
+    variants?: Record<string, LinearModel>;
+}
+
 /** One experiment as the application publishes it. */
 export interface Snapshot {
     enabled: boolean;

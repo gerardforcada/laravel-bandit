@@ -160,7 +160,7 @@ class Bandit
                 );
 
                 $this->container->make(EventLog::class)->record(
-                    EventLog::REWARD, $experiment, $trial->variant, $visitor->context(), $amount,
+                    EventLog::REWARD, $experiment, $trial->variant, $trial->segment, $visitor->context(), $amount,
                 );
             }
         });
@@ -351,7 +351,7 @@ class Bandit
         }
 
         $this->container->make(StatsStore::class)->record($experiment->name, $segment, $variant, impressions: 1);
-        $this->container->make(EventLog::class)->record(EventLog::IMPRESSION, $experiment, $variant, $context);
+        $this->container->make(EventLog::class)->record(EventLog::IMPRESSION, $experiment, $variant, $segment, $context);
     }
 
     private function recover(Throwable $exception, string $experiment, ?string $fallback): string

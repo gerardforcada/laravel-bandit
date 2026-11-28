@@ -66,6 +66,12 @@ final class LearnCommand extends Command
 
     private function describe(Snapshot $snapshot): string
     {
+        if ($snapshot->type === Snapshot::LINEAR) {
+            $unproven = array_keys(array_filter($snapshot->payload['variants'], fn (array $model) => ! $model['proven']));
+
+            return 'model per variant'.($unproven === [] ? '' : ', still proving '.implode(', ', $unproven));
+        }
+
         if ($snapshot->type !== Snapshot::WEIGHTS) {
             return $snapshot->type;
         }

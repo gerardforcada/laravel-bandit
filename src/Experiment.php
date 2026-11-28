@@ -185,6 +185,43 @@ final readonly class Experiment
     }
 
     /**
+     * A visitor's attributes as numbers, for policies that model them: a constant 1, then
+     * for each declared value of each attribute a 1 when the visitor has it and a 0 when
+     * not. A value that is missing or not declared leaves its attribute all zeros.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return list<float>
+     */
+    public function features(array $attributes): array
+    {
+        $features = [1.0];
+
+        foreach ($this->segments as $attribute => $values) {
+            foreach ($values as $value) {
+                $features[] = ($attributes[$attribute] ?? null) === $value ? 1.0 : 0.0;
+            }
+        }
+
+        return $features;
+    }
+
+    /**
+     * The features of everyone in a segment, or null when it is not one of this experiment's.
+     *
+     * @return list<float>|null
+     */
+    public function featuresOf(string $segment): ?array
+    {
+        if ($this->segments === []) {
+            return $segment === Snapshot::ALL ? [1.0] : null;
+        }
+
+        $attributes = $this->attributesOf($segment);
+
+        return $attributes === null ? null : $this->features($attributes);
+    }
+
+    /**
      * @param  array<string, mixed>  $definition
      * @param  array<string, mixed>  $defaults
      */

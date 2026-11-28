@@ -9,6 +9,7 @@ use Forcada\Bandit\Contracts\EventLog;
 use Forcada\Bandit\Contracts\ExperimentRepository;
 use Forcada\Bandit\Contracts\SnapshotStore;
 use Forcada\Bandit\Contracts\StatsStore;
+use Forcada\Bandit\Events\DatabaseEventLog;
 use Forcada\Bandit\Events\NullEventLog;
 use Forcada\Bandit\Experiments\ConfigExperimentRepository;
 use Forcada\Bandit\Experiments\DatabaseExperimentRepository;
@@ -69,7 +70,11 @@ final class BanditServiceProvider extends ServiceProvider
 
         $this->app->singleton(SelectorRegistry::class, fn (Application $app) => new SelectorRegistry($app, $app['config']['bandit.selectors']));
 
-        $this->app->singleton(EventLog::class, NullEventLog::class);
+        $this->app->singleton(EventLog::class, fn (Application $app) => match ($driver = $app['config']['bandit.events.driver']) {
+            null => new NullEventLog,
+            'database' => new DatabaseEventLog($app['db'], $app['config']['bandit.connection']),
+            default => throw new InvalidArgumentException("Unknown events driver [{$driver}]."),
+        });
 
         $this->app->singleton(Memory::class);
 

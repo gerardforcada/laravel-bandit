@@ -87,11 +87,11 @@ it('lists no assignments when the experiments cannot be read', function () {
 
 it('serves the control for a snapshot of a type it has no selector for', function () {
     Exceptions::fake();
-    $this->app->make(SnapshotStore::class)->put(new Snapshot('hero', 'linear', 1, 'a', []));
+    $this->app->make(SnapshotStore::class)->put(new Snapshot('hero', 'quantum', 1, 'a', []));
 
     $this->visit('/component')->assertOk()->assertSee('AAA');
 
-    Exceptions::assertReported(fn (InvalidArgumentException $exception) => $exception->getMessage() === 'No selector for snapshot type [linear].');
+    Exceptions::assertReported(fn (InvalidArgumentException $exception) => $exception->getMessage() === 'No selector for snapshot type [quantum].');
 });
 
 it('reports a failing buffer flush and lets the request finish', function () {
@@ -119,7 +119,7 @@ it('shows the type of a snapshot it cannot describe', function () {
     Bandit::define('modelled', ['variants' => ['x', 'y'], 'goal' => 'g', 'policy' => 'custom']);
 
     $this->artisan('bandit:learn', ['experiment' => 'modelled'])
-        ->expectsOutputToContain('modelled: linear')
+        ->expectsOutputToContain('modelled: quantum')
         ->assertSuccessful();
 });
 
@@ -134,7 +134,7 @@ final class CustomTypeLearner implements Learner
 {
     public function learn(Experiment $experiment, array $stats, int $version): Snapshot
     {
-        return new Snapshot($experiment->name, 'linear', $version, $experiment->control, []);
+        return new Snapshot($experiment->name, 'quantum', $version, $experiment->control, []);
     }
 }
 

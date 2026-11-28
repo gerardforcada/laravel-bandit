@@ -11,9 +11,13 @@ final readonly class Snapshot
 
     public const WEIGHTS = 'weights';
 
+    public const LINEAR = 'linear';
+
     /**
      * @param  array<string, mixed>  $payload  Type specific. For "weights":
      *                                         segment => variant => ['weight' => float, 'status' => string].
+     *                                         For "linear": ['alpha' => float, 'variants' => variant =>
+     *                                         ['theta' => list<float>, 'inverse' => list<list<float>>, 'proven' => bool]].
      */
     public function __construct(
         public string $experiment,

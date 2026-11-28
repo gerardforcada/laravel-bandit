@@ -27,7 +27,7 @@ it('fills in settings a published config file does not have', function () {
         ->and(config('bandit.experiments.driver'))->toBe('config')
         ->and(array_keys(config('bandit.experiments.definitions')))->toBe(['plan'])
         ->and(config('bandit.enabled'))->toBeTrue()
-        ->and(array_keys(config('bandit.policies')))->toBe(['thompson', 'epsilon_greedy', 'ucb1']);
+        ->and(array_keys(config('bandit.policies')))->toBe(['thompson', 'epsilon_greedy', 'ucb1', 'linucb']);
 });
 
 it('keeps the application values over the defaults', function () {

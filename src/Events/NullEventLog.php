@@ -8,5 +8,5 @@ use Forcada\Bandit\Experiment;
 
 final class NullEventLog implements EventLog
 {
-    public function record(string $type, Experiment $experiment, string $variant, Context $context, float $value = 1.0): void {}
+    public function record(string $type, Experiment $experiment, string $variant, string $segment, Context $context, float $value = 1.0): void {}
 }

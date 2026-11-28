@@ -324,10 +324,10 @@ it('tells the event log about every impression and reward it counts', function (
     $this->visit('/purchase');
 
     expect($log->events)->toBe([
-        ['impression', 'hero', 'b', self::VISITOR, false, 1.0],
-        ['reward', 'hero', 'b', self::VISITOR, false, 1.0],
-        ['impression', 'pricing', 'y', self::VISITOR, false, 1.0],
-        ['reward', 'pricing', 'y', self::VISITOR, false, 19.5],
+        ['impression', 'hero', 'b', self::VISITOR, false, 1.0, '*'],
+        ['reward', 'hero', 'b', self::VISITOR, false, 1.0, '*'],
+        ['impression', 'pricing', 'y', self::VISITOR, false, 1.0, '*'],
+        ['reward', 'pricing', 'y', self::VISITOR, false, 19.5, '*'],
     ]);
 });
 
@@ -346,12 +346,12 @@ it('tells the event log nothing for bots or switched off experiments', function 
 
 final class RecordingEventLog implements EventLog
 {
-    /** @var list<array{string, string, string, ?string, bool, float}> */
+    /** @var list<array{string, string, string, ?string, bool, float, string}> */
     public array $events = [];
 
-    public function record(string $type, Experiment $experiment, string $variant, Context $context, float $value = 1.0): void
+    public function record(string $type, Experiment $experiment, string $variant, string $segment, Context $context, float $value = 1.0): void
     {
-        $this->events[] = [$type, $experiment->name, $variant, $context->visitorId, $context->bot, $value];
+        $this->events[] = [$type, $experiment->name, $variant, $context->visitorId, $context->bot, $value, $segment];
     }
 }
 
@@ -361,7 +361,7 @@ it('tells the event log the id a new visitor was just given', function () {
 
     $response = $this->visit('/component', ['hero' => 'b'], visitor: null);
 
-    expect($log->events)->toBe([['impression', 'hero', 'b', $this->cookie($response, 'bandit_vid'), false, 1.0]]);
+    expect($log->events)->toBe([['impression', 'hero', 'b', $this->cookie($response, 'bandit_vid'), false, 1.0, '*']]);
 });
 
 it('asks whether the visitor is a bot once per request', function () {
