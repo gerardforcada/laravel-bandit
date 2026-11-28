@@ -5,6 +5,7 @@ use Forcada\Bandit\Contracts\StatsStore;
 use Forcada\Bandit\Snapshot;
 use Forcada\Bandit\Stats\BufferedStatsStore;
 use Forcada\Bandit\Stats\DatabaseStatsStore;
+use Forcada\Bandit\Stats\StatsConfig;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -240,4 +241,42 @@ it('uses the configured cache stores', function () {
     expect(Cache::store('trials')->get('bandit:trial:hero:'.sha1(self::VISITOR)))->toBeArray()
         ->and(Cache::store('local')->get('bandit:snapshot:hero'))->toBeArray()
         ->and(Cache::store('array')->get('bandit:snapshot:hero'))->toBeNull();
+});
+
+it('chooses the stats driver and who flushes from the cache store in use', function (?string $store, string $driver, string $flush) {
+    config([
+        'cache.stores.fast' => ['driver' => 'redis'],
+        'cache.stores.cached' => ['driver' => 'memcached'],
+        'cache.stores.local' => ['driver' => 'apc'],
+        'cache.stores.worker' => ['driver' => 'octane'],
+        'cache.stores.rows' => ['driver' => 'database'],
+        'cache.stores.files' => ['driver' => 'file'],
+        'bandit.stats.driver' => 'auto',
+        'bandit.stats.buffer.flush' => 'auto',
+        'bandit.stats.buffer.store' => $store,
+    ]);
+
+    expect(StatsConfig::driver(config()))->toBe($driver)
+        ->and(StatsConfig::flush(config()))->toBe($flush);
+})->with([
+    'redis' => ['fast', 'buffered', 'command'],
+    'memcached' => ['cached', 'buffered', 'command'],
+    'apc' => ['local', 'buffered', 'request'],
+    'octane' => ['worker', 'buffered', 'request'],
+    'database' => ['rows', 'database', 'command'],
+    'file' => ['files', 'database', 'command'],
+    'the default store' => [null, 'database', 'request'],
+    'an unknown store' => ['nope', 'database', 'command'],
+]);
+
+it('keeps an explicit stats driver and flush mode', function () {
+    config(['bandit.stats.driver' => 'buffered', 'bandit.stats.buffer.flush' => 'command']);
+
+    expect(StatsConfig::driver(config()))->toBe('buffered')
+        ->and(StatsConfig::flush(config()))->toBe('command');
+});
+
+it('counts straight into the database with the default settings and cache store', function () {
+    expect(config('bandit.stats.driver'))->toBe('auto')
+        ->and($this->app->make(StatsStore::class))->toBeInstanceOf(DatabaseStatsStore::class);
 });

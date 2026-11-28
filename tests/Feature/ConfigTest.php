@@ -19,7 +19,7 @@ it('fills in settings a published config file does not have', function () {
         ->and(config('bandit.cookie.visitor'))->toBe('bandit_vid')
         ->and(config('bandit.stats.driver'))->toBe('buffered')
         ->and(config('bandit.stats.buffer.interval'))->toBe(5)
-        ->and(config('bandit.stats.buffer.flush'))->toBe('request')
+        ->and(config('bandit.stats.buffer.flush'))->toBe('auto')
         ->and(config('bandit.routes.middleware'))->toBe([])
         ->and(config('bandit.routes.prefix'))->toBe('bandit')
         ->and(config('bandit.defaults.rules.winner_above'))->toBe(0.9)

@@ -91,23 +91,26 @@ return [
     |
     | "database": one atomic write per event.
     | "buffered": counted in a cache store and written to the database in batches. The
-    |             store needs atomic increments (redis, memcached, apc, octane, database)
-    |             and may be local to each node.
+    |             store needs atomic increments.
+    | "auto":     buffered when the buffer store counts in memory (redis, memcached,
+    |             apc, octane), database otherwise.
     */
     'stats' => [
-        'driver' => env('BANDIT_STATS_DRIVER', 'database'),
+        'driver' => env('BANDIT_STATS_DRIVER', 'auto'),
 
         // Seconds of results kept per database row.
         'bucket' => 3600,
 
         'buffer' => [
+            // Cache store holding the counters. Null uses the default store.
             'store' => env('BANDIT_BUFFER_STORE'),
             // Seconds of results per counter. A counter is written once its time has passed.
             'interval' => 10,
             // Who writes the counters to the database.
             // "request": each server, as its requests finish. For a store local to the server.
             // "command": bandit:flush or bandit:learn. For a store shared by the servers.
-            'flush' => env('BANDIT_BUFFER_FLUSH', 'request'),
+            // "auto":    request for apc, octane and array stores, command for the others.
+            'flush' => env('BANDIT_BUFFER_FLUSH', 'auto'),
         ],
     ],
 

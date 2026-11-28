@@ -20,6 +20,7 @@ use Forcada\Bandit\Selectors\SelectorRegistry;
 use Forcada\Bandit\Snapshots\DatabaseSnapshotStore;
 use Forcada\Bandit\Stats\BufferedStatsStore;
 use Forcada\Bandit\Stats\DatabaseStatsStore;
+use Forcada\Bandit\Stats\StatsConfig;
 use Forcada\Bandit\Support\Memory;
 use Forcada\Bandit\Support\RefreshingCache;
 use Forcada\Bandit\Trials\TrialStore;
@@ -189,10 +190,10 @@ final class BanditServiceProvider extends ServiceProvider
             max((int) $app['config']['bandit.stats.buffer.interval'], 1),
         ));
 
-        $this->app->singleton(StatsStore::class, fn (Application $app) => match ($app['config']['bandit.stats.driver']) {
+        $this->app->singleton(StatsStore::class, fn (Application $app) => match ($driver = StatsConfig::driver($app['config'])) {
             'database' => $app->make(DatabaseStatsStore::class),
             'buffered' => $app->make(BufferedStatsStore::class),
-            default => throw new InvalidArgumentException("Unknown stats driver [{$app['config']['bandit.stats.driver']}]."),
+            default => throw new InvalidArgumentException("Unknown stats driver [{$driver}]."),
         });
 
         $this->app->singleton(SnapshotStore::class, fn (Application $app) => new DatabaseSnapshotStore(
@@ -222,7 +223,7 @@ final class BanditServiceProvider extends ServiceProvider
         $this->app->terminating(function () use (&$tried) {
             $config = Container::getInstance()->make('config');
 
-            if ($config->get('bandit.stats.driver') !== 'buffered' || $config->get('bandit.stats.buffer.flush') !== 'request') {
+            if (StatsConfig::driver($config) !== 'buffered' || StatsConfig::flush($config) !== 'request') {
                 return;
             }
 
