@@ -123,6 +123,17 @@ if (Bandit::shows('home-hero', 'short')) { // both at once
 A visitor keeps the variant they were given, in a cookie, for as long as it is served.
 An impression is counted once per visitor and attribution window.
 
+### Cookies
+
+| Cookie | Holds |
+|---|---|
+| `bandit` | The variants the visitor holds. The same value for everyone holding the same variants. |
+| `bandit_vid` | A random id for the visitor, created when there is something to count. |
+| `bandit_seen` | The impressions already counted and until when, so repeat views cost nothing. |
+
+None is encrypted or `HttpOnly`: the JavaScript client and edge workers read them. Their
+names, lifetime, domain and `SameSite` policy are set under `cookie` in the config file.
+
 ## Counting rewards
 
 ```php
@@ -191,16 +202,48 @@ Everything is kept in the database and in Laravel cache stores, each configurabl
 
 | Setting | Holds | Requirement |
 |---|---|---|
-| `stats.driver` | Impressions and rewards. `database` writes each event; `buffered` counts in a cache store and writes in batches. | The buffer store (`BANDIT_BUFFER_STORE`) needs atomic increments. It may be local to each server. |
+| `stats.driver` | Impressions and rewards. `database` writes each event; `buffered` counts in a cache store and writes in batches. | The buffer store (`BANDIT_BUFFER_STORE`) needs atomic increments. |
 | `trials.store` | Which visitors already counted an impression or reward. | Shared by every server. |
 | `cache.store` | Snapshots and database experiment definitions, for `cache.ttl` seconds. | May be local to each server. |
 
 With several servers, `trials.store` must be a shared store such as `database`, `redis`
-or `memcached`. Per-server stores such as `apc` or `octane` fit `cache.store` and the
-stats buffer: each server flushes its own buffer as its requests finish.
+or `memcached`. Per-server stores such as `apc` or `octane` fit `cache.store`.
 
-The package keeps no state between requests, so it runs under PHP-FPM and Laravel Octane
-alike.
+The stats buffer works with either kind, chosen with `BANDIT_BUFFER_FLUSH`:
+
+- `request`, the default, for a per-server store: each server writes what it counted as
+  its requests finish.
+- `command`, for a shared store: `bandit:learn` writes the counters before it learns, and
+  `bandit:flush` does so on its own. Counters wait up to an hour to be written.
+
+The package keeps nothing about a visitor between requests, so it runs under PHP-FPM and
+Laravel Octane alike. On an Octane worker its services are created once and keep the
+snapshots in memory.
+
+## High traffic
+
+What a request costs depends on what there is to count:
+
+| Request | Storage operations |
+|---|---|
+| Page view by a visitor whose impression is counted | One read of `cache.store` per experiment under PHP-FPM, none under Octane. |
+| First page view of a visitor in an attribution window | The above, plus opening the trial in `trials.store` and counting the impression. |
+| Reward | Reading and closing the trial in `trials.store`, and counting the reward. |
+| `/bandit/snapshots` | Cacheable by browsers and proxies for `snapshots.max_age` seconds. |
+
+For a busy site:
+
+```dotenv
+BANDIT_STATS_DRIVER=buffered     # no database write per event
+BANDIT_BUFFER_STORE=redis
+BANDIT_BUFFER_FLUSH=command
+BANDIT_TRIALS_STORE=redis        # the database cache store does not keep up
+BANDIT_CACHE_STORE=apc           # or octane: snapshots stay on the server
+BANDIT_IMPRESSIONS=client        # when pages are served from a cache
+```
+
+When a snapshot's cache expires, one request reloads it while the others keep using the
+previous one, and the previous one keeps being served if the database cannot be reached.
 
 ## JavaScript
 
@@ -263,7 +306,9 @@ impression once the variant is on screen.
 
 A page served from a cache never reaches the application, so set
 `BANDIT_IMPRESSIONS=client`: the Blade component and directive then leave a marker in the
-page, and the browser reports what it rendered.
+page, and the browser reports what it rendered. It reports once per visitor and
+attribution window: the application answers with the `bandit_seen` cookie, and the client
+stays quiet while that cookie covers the variant.
 
 ```js
 new Bandit().track();
@@ -281,8 +326,8 @@ proxy_cache_key "$scheme$request_method$host$request_uri$cookie_bandit";
 ```
 
 Add the `bandit.cache` middleware to the cached routes. It marks a response
-`private, no-store` when it is specific to one visitor, which is when a variant was just
-chosen or a bot was served. `Bandit::cacheKey()` returns the same string for caches inside
+`private, no-store` when it is specific to one visitor: it sets one of their cookies, or
+a bot was served. `Bandit::cacheKey()` returns the same string for caches inside
 the application.
 
 ### Choose in the browser
