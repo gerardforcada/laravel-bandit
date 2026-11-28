@@ -7,6 +7,7 @@ use Forcada\Bandit\Stats\BufferedStatsStore;
 use Forcada\Bandit\Stats\DatabaseStatsStore;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 it('adds results up in time buckets', function () {
     $store = $this->app->make(StatsStore::class);
@@ -111,13 +112,68 @@ it('does not touch the buffer after requests with another driver', function () {
     Cache::shouldNotHaveReceived('store');
 });
 
+it('leaves flushing to a command when asked to', function () {
+    $this->reconfigure(['bandit.stats.driver' => 'buffered', 'bandit.stats.buffer.flush' => 'command']);
+    $this->weights(['a' => 0, 'b' => 1, 'c' => 0]);
+
+    $this->travelTo('2026-11-27 10:00:03');
+    $this->visit('/component');
+    $this->travelTo('2026-11-27 10:00:14');
+    $this->visit('/variant');
+
+    expect($this->stats('b')['impressions'])->toBe(0);
+
+    $this->artisan('bandit:flush')->assertSuccessful();
+
+    expect($this->stats('b')['impressions'])->toBe(1);
+});
+
+it('lets counters that are never flushed expire', function () {
+    $this->reconfigure(['bandit.stats.driver' => 'buffered']);
+    $store = $this->app->make(StatsStore::class);
+
+    $this->travelTo('2026-11-27 10:00:03');
+    $store->record('hero', '*', 'a', impressions: 3);
+    $store->record('hero', '*', 'a', impressions: 2);
+    $key = 'bandit:buffer:'.intdiv(strtotime('2026-11-27 10:00:03 UTC'), 10).':hero:*:a:impressions';
+
+    expect(Cache::get($key))->toBe(5);
+
+    $this->travelTo('2026-11-27 10:59:00');
+
+    expect(Cache::get($key))->toBe(5);
+
+    $this->travelTo('2026-11-27 11:00:04');
+
+    expect(Cache::get($key))->toBeNull();
+});
+
+it('counts in a store that does not create counters by itself', function () {
+    config(['cache.stores.rows' => ['driver' => 'database', 'table' => 'cache', 'connection' => null]]);
+    Schema::create('cache', function ($table) {
+        $table->string('key')->primary();
+        $table->mediumText('value');
+        $table->integer('expiration');
+    });
+    $this->reconfigure(['bandit.stats.driver' => 'buffered', 'bandit.stats.buffer.store' => 'rows']);
+    $store = $this->app->make(StatsStore::class);
+
+    $this->travelTo('2026-11-27 10:00:03');
+    $store->record('hero', '*', 'a', impressions: 3);
+    $store->record('hero', '*', 'a', impressions: 2, rewards: 1);
+    $this->travelTo('2026-11-27 10:00:14');
+    $store->flush();
+
+    expect($this->stats('a'))->toMatchArray(['impressions' => 5, 'rewards' => 1]);
+});
+
 it('recovers results buffered while nothing was flushing', function () {
     $this->reconfigure(['bandit.stats.driver' => 'buffered']);
     $store = $this->app->make(StatsStore::class);
 
     $this->travelTo('2026-11-27 10:00:03');
     $store->record('hero', '*', 'a', impressions: 3);
-    $this->travelTo('2026-11-27 10:04:00');
+    $this->travelTo('2026-11-27 10:50:00');
     $store->flush();
 
     expect($this->stats('a')['impressions'])->toBe(3);

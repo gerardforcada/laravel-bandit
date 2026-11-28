@@ -102,8 +102,12 @@ return [
 
         'buffer' => [
             'store' => env('BANDIT_BUFFER_STORE'),
-            // Seconds between flushes.
+            // Seconds of results per counter. A counter is written once its time has passed.
             'interval' => 10,
+            // Who writes the counters to the database.
+            // "request": each server, as its requests finish. For a store local to the server.
+            // "command": bandit:flush or bandit:learn. For a store shared by the servers.
+            'flush' => env('BANDIT_BUFFER_FLUSH', 'request'),
         ],
     ],
 

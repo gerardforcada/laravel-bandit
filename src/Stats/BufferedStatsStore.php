@@ -6,6 +6,7 @@ use Forcada\Bandit\Clock;
 use Forcada\Bandit\Contracts\ExperimentRepository;
 use Forcada\Bandit\Contracts\StatsStore;
 use Forcada\Bandit\Snapshot;
+use Forcada\Bandit\Support\Memory;
 use Illuminate\Contracts\Cache\Repository;
 
 /**
@@ -13,7 +14,8 @@ use Illuminate\Contracts\Cache\Repository;
  *
  * Counters are kept per time slot. Only closed slots are flushed, so a flush never
  * races with the increments of the slot being written. The cache store needs atomic
- * increments; it may be local to the node, since every node flushes what it buffered.
+ * increments. It may be local to the node, with every node flushing what it buffered as
+ * its requests finish, or shared, with a command doing the flushing.
  */
 final class BufferedStatsStore implements StatsStore
 {
@@ -21,10 +23,13 @@ final class BufferedStatsStore implements StatsStore
 
     private const METRICS = ['impressions', 'rewards', 'reward_sum', 'reward_squares'];
 
+    private const CREATED = 'bandit:buffer:created';
+
     public function __construct(
         private readonly StatsStore $sink,
         private readonly Repository $cache,
         private readonly ExperimentRepository $experiments,
+        private readonly Memory $memory,
         private readonly int $interval,
     ) {}
 
@@ -48,10 +53,30 @@ final class BufferedStatsStore implements StatsStore
         ];
 
         foreach (array_filter($amounts) as $metric => $amount) {
-            $key = $this->key($slot, $experiment, $segment, $variant, $metric);
-            $this->cache->add($key, 0, $this->ttl());
-            $this->cache->increment($key, $amount);
+            $this->increment($slot, $this->key($slot, $experiment, $segment, $variant, $metric), $amount);
         }
+    }
+
+    /**
+     * Add to a counter that expires by itself if it is never flushed. The counter is
+     * created with its expiry first; a long-lived worker remembers the ones it created
+     * and goes straight to the increment.
+     */
+    private function increment(int $slot, string $key, int $amount): void
+    {
+        $created = $this->memory->get(self::CREATED);
+
+        if (! is_array($created) || $created['slot'] !== $slot) {
+            $created = ['slot' => $slot, 'keys' => []];
+        }
+
+        if (! isset($created['keys'][$key])) {
+            $this->cache->add($key, 0, $this->ttl());
+            $created['keys'][$key] = true;
+            $this->memory->put(self::CREATED, $created);
+        }
+
+        $this->cache->increment($key, $amount);
     }
 
     public function buckets(string $experiment, ?int $since = null): array
@@ -120,9 +145,13 @@ final class BufferedStatsStore implements StatsStore
         return intdiv($time, $this->interval);
     }
 
+    /**
+     * How long a counter waits to be flushed before it is given up: at least an hour, so
+     * results survive a flushing command that stops running for a while.
+     */
     private function ttl(): int
     {
-        return max($this->interval * 30, 300);
+        return max($this->interval * 30, 3600);
     }
 
     private function key(int $slot, string $experiment, string $segment, string $variant, string $metric): string

@@ -5,13 +5,13 @@ namespace Forcada\Bandit\Snapshots;
 use Forcada\Bandit\Clock;
 use Forcada\Bandit\Contracts\SnapshotStore;
 use Forcada\Bandit\Snapshot;
-use Illuminate\Contracts\Cache\Repository;
+use Forcada\Bandit\Support\RefreshingCache;
 use Illuminate\Database\ConnectionResolverInterface;
 use Illuminate\Database\Query\Builder;
 
 /**
  * Keeps snapshots in the database, the one place every node shares, and reads them
- * through a short-lived cache that may be local to the node.
+ * through process memory and a cache that may be local to the node.
  */
 final class DatabaseSnapshotStore implements SnapshotStore
 {
@@ -20,24 +20,14 @@ final class DatabaseSnapshotStore implements SnapshotStore
     public function __construct(
         private readonly ConnectionResolverInterface $connections,
         private readonly ?string $connection,
-        private readonly Repository $cache,
-        private readonly int $ttl,
+        private readonly RefreshingCache $cache,
     ) {}
 
     public function get(string $experiment): ?Snapshot
     {
-        if ($this->ttl < 1) {
-            return $this->load($experiment);
-        }
+        $data = $this->cache->get($this->key($experiment), fn () => $this->load($experiment) ?? false);
 
-        $cached = $this->cache->get($this->key($experiment));
-
-        if ($cached === null) {
-            $cached = $this->load($experiment)?->toArray() ?? false;
-            $this->cache->put($this->key($experiment), $cached, $this->ttl);
-        }
-
-        return $cached === false ? null : Snapshot::fromArray($cached);
+        return $data === false ? null : Snapshot::fromArray($data);
     }
 
     public function put(Snapshot $snapshot): void
@@ -50,11 +40,14 @@ final class DatabaseSnapshotStore implements SnapshotStore
         $this->cache->forget($this->key($snapshot->experiment));
     }
 
-    private function load(string $experiment): ?Snapshot
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function load(string $experiment): ?array
     {
         $json = $this->table()->where('experiment', $experiment)->value('snapshot');
 
-        return $json === null ? null : Snapshot::fromArray(json_decode($json, true, flags: JSON_THROW_ON_ERROR));
+        return $json === null ? null : json_decode($json, true, flags: JSON_THROW_ON_ERROR);
     }
 
     private function key(string $experiment): string

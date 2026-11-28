@@ -20,6 +20,8 @@ use Forcada\Bandit\Selectors\SelectorRegistry;
 use Forcada\Bandit\Snapshots\DatabaseSnapshotStore;
 use Forcada\Bandit\Stats\BufferedStatsStore;
 use Forcada\Bandit\Stats\DatabaseStatsStore;
+use Forcada\Bandit\Support\Memory;
+use Forcada\Bandit\Support\RefreshingCache;
 use Forcada\Bandit\Trials\TrialStore;
 use Forcada\Bandit\View\Components\Experiment as ExperimentComponent;
 use Illuminate\Console\Scheduling\Schedule;
@@ -37,6 +39,21 @@ use Throwable;
 
 final class BanditServiceProvider extends ServiceProvider
 {
+    /**
+     * Services that hold nothing about a visitor and can serve every request of a worker.
+     */
+    private const LONG_LIVED = [
+        Bandit::class,
+        ExperimentRepository::class,
+        SnapshotStore::class,
+        StatsStore::class,
+        TrialStore::class,
+        SelectorRegistry::class,
+        BotDetector::class,
+        EventLog::class,
+        Sampler::class,
+    ];
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/bandit.php', 'bandit');
@@ -51,6 +68,14 @@ final class BanditServiceProvider extends ServiceProvider
 
         $this->app->singleton(EventLog::class, NullEventLog::class);
 
+        $this->app->singleton(Memory::class);
+
+        $this->app->bind(RefreshingCache::class, fn (Application $app) => new RefreshingCache(
+            $app['cache']->store($app['config']['bandit.cache.store']),
+            $app->make(Memory::class),
+            (int) $app['config']['bandit.cache.ttl'],
+        ));
+
         $this->app->singleton(BotDetector::class, fn (Application $app) => $app->make($app['config']['bandit.bots.detector']));
 
         $this->app->singleton(TrialStore::class, fn (Application $app) => new TrialStore(
@@ -63,6 +88,9 @@ final class BanditServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Created with the application, so a long-lived worker keeps it across requests.
+        $this->app->make(Memory::class);
+
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'bandit');
 
@@ -77,6 +105,7 @@ final class BanditServiceProvider extends ServiceProvider
 
         $this->bootBlade();
         $this->bootBuffer();
+        $this->bootOctane();
 
         if ($this->app->runningInConsole()) {
             $this->publishes([__DIR__.'/../config/bandit.php' => $this->app->configPath('bandit.php')], 'bandit-config');
@@ -98,10 +127,10 @@ final class BanditServiceProvider extends ServiceProvider
         ));
 
         $this->app->singleton(DatabaseExperimentRepository::class, fn (Application $app) => new DatabaseExperimentRepository(
-            $app['cache']->store($app['config']['bandit.cache.store']),
+            $app->make(RefreshingCache::class),
+            $app->make(Memory::class),
             $app->make(ExceptionHandler::class),
             $app['config']['bandit.defaults'],
-            (int) $app['config']['bandit.cache.ttl'],
         ));
 
         $this->app->bind(ExperimentRepository::class, fn (Application $app) => $app->make(ExperimentManager::class)->repository());
@@ -119,6 +148,7 @@ final class BanditServiceProvider extends ServiceProvider
             $app->make(DatabaseStatsStore::class),
             $app['cache']->store($app['config']['bandit.stats.buffer.store']),
             $app->make(ExperimentRepository::class),
+            $app->make(Memory::class),
             max((int) $app['config']['bandit.stats.buffer.interval'], 1),
         ));
 
@@ -131,8 +161,7 @@ final class BanditServiceProvider extends ServiceProvider
         $this->app->singleton(SnapshotStore::class, fn (Application $app) => new DatabaseSnapshotStore(
             $app['db'],
             $app['config']['bandit.connection'],
-            $app['cache']->store($app['config']['bandit.cache.store']),
-            (int) $app['config']['bandit.cache.ttl'],
+            $app->make(RefreshingCache::class),
         ));
     }
 
@@ -146,8 +175,8 @@ final class BanditServiceProvider extends ServiceProvider
     }
 
     /**
-     * With the buffered driver, each node moves what it counted to the database as its
-     * requests finish. A long-lived worker tries once per flush interval.
+     * With the buffered driver flushing on requests, each node moves what it counted to
+     * the database as its requests finish. A long-lived worker tries once per interval.
      */
     private function bootBuffer(): void
     {
@@ -156,7 +185,7 @@ final class BanditServiceProvider extends ServiceProvider
         $this->app->terminating(function () use (&$tried) {
             $config = Container::getInstance()->make('config');
 
-            if ($config->get('bandit.stats.driver') !== 'buffered') {
+            if ($config->get('bandit.stats.driver') !== 'buffered' || $config->get('bandit.stats.buffer.flush') !== 'request') {
                 return;
             }
 
@@ -172,6 +201,24 @@ final class BanditServiceProvider extends ServiceProvider
                 Container::getInstance()->make(BufferedStatsStore::class)->flush();
             } catch (Throwable $exception) {
                 Container::getInstance()->make(ExceptionHandler::class)->report($exception);
+            }
+        });
+    }
+
+    /**
+     * Octane handles each request in a copy of the application and discards what the
+     * copy creates. Creating the package's services when a worker starts keeps them, and
+     * what they hold in memory, for every request the worker serves.
+     */
+    private function bootOctane(): void
+    {
+        $this->app->make('events')->listen('Laravel\\Octane\\Events\\WorkerStarting', function (object $event) {
+            try {
+                foreach (self::LONG_LIVED as $service) {
+                    $event->app->make($service);
+                }
+            } catch (Throwable $exception) {
+                $event->app->make(ExceptionHandler::class)->report($exception);
             }
         });
     }
