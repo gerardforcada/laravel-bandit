@@ -4,6 +4,7 @@ use Forcada\Bandit\Contracts\ExperimentRepository;
 use Forcada\Bandit\Experiment;
 use Forcada\Bandit\Experiments\ConfigExperimentRepository;
 use Forcada\Bandit\Experiments\DatabaseExperimentRepository;
+use Forcada\Bandit\Experiments\ExperimentManager;
 use Forcada\Bandit\Facades\Bandit;
 use Forcada\Bandit\Models\Experiment as ExperimentModel;
 use Forcada\Bandit\RewardType;
@@ -109,3 +110,47 @@ it('rejects an unknown experiments driver', function () {
     $this->reconfigure(['bandit.experiments.driver' => 'nope']);
     $this->app->make(ExperimentRepository::class);
 })->throws(InvalidArgumentException::class);
+
+it('builds the database experiments once while the rows stay the same', function () {
+    $this->reconfigure(['bandit.experiments.driver' => 'database', 'bandit.cache.ttl' => 30]);
+    ExperimentModel::create(['name' => 'pricing', 'definition' => ['variants' => ['x', 'y'], 'goal' => 'signup']]);
+    $repository = $this->app->make(ExperimentRepository::class);
+
+    $first = $repository->find('pricing');
+
+    expect($repository->find('pricing'))->toBe($first)
+        ->and($repository->all()['pricing'])->toBe($first);
+});
+
+it('gives the model real booleans and arrays', function () {
+    $on = ExperimentModel::create(['name' => 'on', 'definition' => ['variants' => ['x'], 'goal' => 'g']])->fresh();
+    $off = ExperimentModel::create(['name' => 'off', 'enabled' => 0, 'definition' => ['variants' => ['x'], 'goal' => 'g']])->fresh();
+
+    expect($on->enabled)->toBeTrue()
+        ->and($off->enabled)->toBeFalse()
+        ->and($on->definition)->toBe(['variants' => ['x'], 'goal' => 'g']);
+});
+
+it('skips a database experiment whose definition is empty', function () {
+    Exceptions::fake();
+    $this->reconfigure(['bandit.experiments.driver' => 'database']);
+    DB::table('bandit_experiments')->insert(['name' => 'hollow', 'enabled' => 1, 'definition' => 'null']);
+    ExperimentModel::create(['name' => 'fine', 'definition' => ['variants' => ['x'], 'goal' => 'signup']]);
+
+    expect(array_keys($this->app->make(ExperimentRepository::class)->all()))->toBe(['fine']);
+
+    Exceptions::assertReported(InvalidArgumentException::class);
+});
+
+it('resolves the experiment repository once', function () {
+    $manager = $this->app->make(ExperimentManager::class);
+
+    expect($manager->repository())->toBe($manager->repository())
+        ->and($this->app->make(ExperimentRepository::class))->toBe($manager->repository());
+});
+
+it('defines an experiment again under the same name', function () {
+    Bandit::define('hero', ['variants' => ['only'], 'goal' => 'signup']);
+
+    expect($this->app->make(ExperimentRepository::class)->find('hero')->variants)->toBe(['only']);
+});

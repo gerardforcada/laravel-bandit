@@ -206,3 +206,55 @@ final class EveryoneIsABot implements BotDetector
         return true;
     }
 }
+
+it('does not report asking for an unknown experiment', function () {
+    Exceptions::fake();
+
+    try {
+        Bandit::variant('nope');
+    } catch (UnknownExperiment $exception) {
+        expect($exception->getMessage())->toBe('Unknown experiment [nope].');
+    }
+
+    Exceptions::assertNothingReported();
+});
+
+it('is switched off by any false value', function (mixed $value) {
+    $this->reconfigure(['bandit.enabled' => $value]);
+
+    expect(Bandit::enabled())->toBeFalse();
+})->with([false, 0, '', null]);
+
+it('is switched on by default', function () {
+    expect(Bandit::enabled())->toBeTrue();
+});
+
+it('lists the published experiments by name', function () {
+    Bandit::define('zeta', ['variants' => ['x', 'y'], 'goal' => 'g']);
+    Bandit::define('alpha', ['variants' => ['x', 'y'], 'goal' => 'g']);
+
+    expect(array_keys(Bandit::snapshots()))->toBe(['alpha', 'hero', 'zeta']);
+});
+
+it('tells whether the visitor holds a variant without counting anything', function () {
+    $this->weights(['a' => 0, 'b' => 1, 'c' => 0]);
+    $this->app['router']->middleware('web')->get('/is', fn () => json_encode([Bandit::is('hero', 'b'), Bandit::is('hero', 'a'), Bandit::shows('hero', 'a')]));
+
+    $this->visit('/is')->assertContent('[true,false,false]');
+
+    expect($this->stats('a')['impressions'] + $this->stats('b')['impressions'])->toBe(0);
+});
+
+it('counts nothing for an experiment the visitor was never given a variant of', function () {
+    $this->weights(['a' => 0, 'b' => 1, 'c' => 0]);
+    $this->app['router']->middleware('web')->get('/impression-only', function () {
+        Bandit::impression('hero');
+
+        return 'ok';
+    });
+
+    $response = $this->visit('/impression-only', visitor: null);
+
+    expect($this->stats('b')['impressions'])->toBe(0)
+        ->and($this->cookie($response, 'bandit_vid'))->toBeNull();
+});

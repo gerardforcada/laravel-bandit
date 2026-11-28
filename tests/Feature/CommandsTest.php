@@ -4,6 +4,8 @@ use Forcada\Bandit\Contracts\SnapshotStore;
 use Forcada\Bandit\Contracts\StatsStore;
 use Forcada\Bandit\Facades\Bandit;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Console\Signals;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Sleep;
 
@@ -143,4 +145,54 @@ it('survives a failing round when it keeps running', function () {
 
     Exceptions::assertReported(InvalidArgumentException::class);
     expect($rounds)->toBe(2);
+});
+
+it('stops cleanly when the process is told to', function () {
+    // Laravel turns signal handling off under tests; this test needs it on.
+    Signals::resolveAvailabilityUsing(fn () => true);
+    Sleep::fake();
+    $rounds = 0;
+    Sleep::whenFakingSleep(function () use (&$rounds) {
+        if (++$rounds === 2) {
+            posix_kill(posix_getpid(), SIGTERM);
+        }
+    });
+
+    try {
+        $this->artisan('bandit:learn', ['--every' => 30])->assertSuccessful();
+    } finally {
+        Signals::resolveAvailabilityUsing(fn () => false);
+    }
+
+    expect($rounds)->toBe(2);
+})->skip(fn () => ! extension_loaded('pcntl') || ! extension_loaded('posix'), 'needs the pcntl and posix extensions');
+
+it('treats an interval below one second as one second', function () {
+    Sleep::fake();
+    Sleep::whenFakingSleep(fn () => throw new RuntimeException('enough'));
+
+    try {
+        $this->artisan('bandit:learn', ['--every' => 0])->run();
+    } catch (RuntimeException) {
+    }
+
+    Sleep::assertSequence([Sleep::for(1)->seconds()]);
+});
+
+it('describes each variant by its share, and its status when it is not serving normally', function () {
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'purchase']);
+
+    $this->artisan('bandit:learn', ['experiment' => 'pricing'])
+        ->expectsOutput('pricing: x 50.0%, y 50.0%')
+        ->assertSuccessful();
+});
+
+it('flushes nothing with the database driver', function () {
+    $this->artisan('bandit:flush')->assertSuccessful();
+});
+
+it('learns nothing when asked for an experiment that does not exist', function () {
+    $this->artisan('bandit:learn', ['experiment' => 'nope'])->doesntExpectOutputToContain(':')->assertSuccessful();
+
+    expect(DB::table('bandit_snapshots')->count())->toBe(0);
 });

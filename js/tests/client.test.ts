@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Bandit } from '../src/index';
 import { clearCookies, cookies, fakeBeacon, fakeFetch, tick, weights } from './helpers';
 
@@ -132,6 +132,92 @@ describe('choosing a variant', () => {
         expect(counts.c).toBe(0);
         expect(counts.a! / 3000).toBeGreaterThan(0.65);
         expect(counts.a! / 3000).toBeLessThan(0.75);
+    });
+});
+
+describe('cookies', () => {
+    it('ignores a cookie that cannot be decoded', async () => {
+        document.cookie = 'bandit=%E0%A4%A; Path=/';
+        const bandit = new Bandit({ snapshots: { hero: weights({ a: 0, b: 1 }) } });
+
+        expect(await bandit.variant('hero')).toBe('b');
+    });
+
+    it('writes the configured domain, path, lifetime and policy', () => {
+        const written: string[] = [];
+        const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie')!;
+
+        Object.defineProperty(document, 'cookie', {
+            configurable: true,
+            get: () => descriptor.get!.call(document),
+            set: (value: string) => written.push(value),
+        });
+
+        new Bandit({
+            snapshots: { hero: weights({ a: 0, b: 1 }) },
+            cookie: { name: 'ab', domain: 'shop.test', path: '/app', lifetime: 1, sameSite: 'strict' },
+        }).peek('hero');
+
+        delete (document as unknown as Record<string, unknown>).cookie;
+
+        expect(written).toEqual(['ab=hero.b; Max-Age=86400; Path=/app; SameSite=Strict; Domain=shop.test; Secure']);
+    });
+
+    it('reads the cookies under their configured names', async () => {
+        document.cookie = 'ab=hero.a; Path=/';
+        const bandit = new Bandit({ snapshots: { hero: weights({ a: 0, b: 1 }) }, cookie: { name: 'ab' } });
+
+        expect(await bandit.variant('hero')).toBe('a');
+    });
+
+    it('creates a visitor id without crypto.randomUUID', async () => {
+        fakeBeacon();
+        const original = crypto.randomUUID;
+
+        Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: undefined });
+        new Bandit().reward('signup');
+        Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: original });
+        await tick();
+
+        expect(cookies().bandit_vid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+    });
+
+    it('replaces a visitor id that is not valid', async () => {
+        fakeBeacon();
+        document.cookie = 'bandit_vid=short; Path=/';
+
+        new Bandit().reward('signup');
+        await tick();
+
+        expect(cookies().bandit_vid).toMatch(/^[0-9a-f-]{36}$/);
+    });
+});
+
+describe('loading snapshots', () => {
+    it('treats a response without an experiments object as empty', async () => {
+        const list = new Bandit({ fetch: async () => Response.json({ experiments: [] }) });
+        const missing = new Bandit({ fetch: async () => Response.json({}) });
+
+        expect(await list.variant('hero')).toBeNull();
+        expect(await missing.variant('hero')).toBeNull();
+    });
+
+    it('resolves at once when the snapshots are already here', async () => {
+        const fetch = fakeFetch({});
+        const bandit = new Bandit({ snapshots: {}, fetch });
+
+        await bandit.load();
+
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('uses the browser fetch by default', async () => {
+        const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ experiments: { hero: weights({ a: 0, b: 1 }) } }));
+
+        expect(await new Bandit().variant('hero')).toBe('b');
+        expect(String(spy.mock.calls[0]![0])).toBe('/bandit/snapshots');
+
+        spy.mockRestore();
     });
 });
 

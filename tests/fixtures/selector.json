@@ -46,5 +46,17 @@
         "control": "a",
         "payload": {"*": {"a": {"weight": 0, "status": "retired"}, "b": {"weight": 1, "status": "winner"}}},
         "picks": [[0, "b"], [0.999, "b"]]
+    },
+    {
+        "name": "stays inside the variants when the random number reaches one",
+        "control": "a",
+        "payload": {"*": {"a": {"weight": 0.5, "status": "active"}, "b": {"weight": 0.3, "status": "active"}, "c": {"weight": 0.2, "status": "active"}}},
+        "picks": [[1, "c"]]
+    },
+    {
+        "name": "gives the control when the snapshot has no segment for everyone",
+        "control": "b",
+        "payload": {"mobile": {"a": {"weight": 1, "status": "active"}}},
+        "picks": [[0.5, "b"]]
     }
 ]

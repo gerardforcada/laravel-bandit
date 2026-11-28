@@ -55,3 +55,13 @@ it('runs with a config file that only defines experiments', function () {
 
     expect($this->stats('b')['impressions'])->toBe(1);
 });
+
+it('takes a setting that replaces a whole section', function () {
+    expect(BanditServiceProvider::fillIn(['cookie' => ['name' => 'bandit'], 'routes' => ['prefix' => 'bandit']], ['cookie' => 'off', 'routes' => null]))
+        ->toBe(['cookie' => 'off', 'routes' => null]);
+});
+
+it('adds a section the defaults do not have', function () {
+    expect(BanditServiceProvider::fillIn(['enabled' => true], ['custom' => ['a' => 1]]))
+        ->toBe(['enabled' => true, 'custom' => ['a' => 1]]);
+});

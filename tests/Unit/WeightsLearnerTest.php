@@ -69,11 +69,48 @@ it('declares a winner and retires the rest', function () {
 });
 
 it('declares no winner while a variant is still short of impressions', function () {
+    // b is all but certain to be the best, yet c is one impression short of being judged.
     $entries = learn(['rules' => ['winner_above' => 0.95, 'min_impressions' => 100]], [
-        'a' => binary(5000, 250), 'b' => binary(5000, 400), 'c' => binary(20, 0),
+        'a' => binary(5000, 250), 'b' => binary(5000, 400), 'c' => binary(99, 0),
     ]);
 
     expect(array_column($entries, 'status'))->toBe(['active', 'active', 'active']);
+});
+
+it('declares the winner as soon as every variant has its minimum impressions', function () {
+    $entries = learn(['rules' => ['winner_above' => 0.95, 'min_impressions' => 100]], [
+        'a' => binary(5000, 250), 'b' => binary(5000, 400), 'c' => binary(100, 0),
+    ]);
+
+    expect(array_column($entries, 'status'))->toBe(['retired', 'winner', 'retired']);
+});
+
+it('declares no winner while nobody is clearly ahead', function () {
+    $entries = learn(['rules' => ['winner_above' => 0.95]], [
+        'a' => binary(5000, 400), 'b' => binary(5000, 405), 'c' => binary(5000, 398),
+    ]);
+
+    expect(array_column($entries, 'status'))->toBe(['active', 'active', 'active']);
+});
+
+it('retires a variant from the impression that completes its minimum', function () {
+    $entries = learn(['rules' => ['retire_below' => 0.05, 'min_impressions' => 100]], [
+        'a' => binary(5000, 500), 'b' => binary(5000, 480), 'c' => binary(100, 0),
+    ]);
+
+    expect($entries['c'])->toBe(['weight' => 0.0, 'status' => 'retired']);
+});
+
+it('judges with as many draws as the experiment asks for', function () {
+    $arms = ['a' => binary(5000, 400), 'b' => binary(5000, 400), 'c' => binary(5000, 400)];
+
+    // Three equal variants are each the best about a third of the time: none is retired.
+    $many = learn(['rules' => ['retire_below' => 0.2]], $arms);
+    // A single draw crowns one and gives the others no chance at all.
+    $one = learn(['rules' => ['retire_below' => 0.2], 'options' => ['draws' => 1]], $arms);
+
+    expect(array_count_values(array_column($many, 'status')))->toBe(['active' => 3])
+        ->and(array_count_values(array_column($one, 'status')))->toEqualCanonicalizing(['active' => 1, 'retired' => 2]);
 });
 
 it('ignores retired variants when checking a winner is ready', function () {
@@ -143,4 +180,22 @@ it('does not hold back a variant that is under its even share', function () {
 
     expect($entries['c']['weight'])->toBeLessThan(1 / 3)
         ->and(array_sum(array_column($entries, 'weight')))->toEqualWithDelta(1.0, 1e-5);
+});
+
+it('retires nobody with a floor of zero', function () {
+    // With a single draw every variant but one has no chance at all: exactly zero.
+    $entries = learn(['rules' => ['retire_below' => 0.0], 'options' => ['draws' => 1]], [
+        'a' => binary(5000, 400), 'b' => binary(5000, 400), 'c' => binary(5000, 400),
+    ]);
+
+    expect(array_column($entries, 'status'))->toBe(['active', 'active', 'active']);
+});
+
+it('declares a winner whose probability exactly reaches the threshold', function () {
+    // A single draw makes one variant certain: exactly one.
+    $entries = learn(['rules' => ['winner_above' => 1.0], 'options' => ['draws' => 1]], [
+        'a' => binary(5000, 400), 'b' => binary(5000, 400), 'c' => binary(5000, 400),
+    ]);
+
+    expect(array_count_values(array_column($entries, 'status')))->toEqualCanonicalizing(['winner' => 1, 'retired' => 2]);
 });

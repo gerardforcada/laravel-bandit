@@ -4,6 +4,7 @@ use Forcada\Bandit\Facades\Bandit;
 use Forcada\Bandit\Http\TrialCookie;
 use Forcada\Bandit\Tests\TestCase;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Exceptions;
 
 it('publishes the snapshots', function () {
     Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'purchase']);
@@ -83,9 +84,13 @@ it('counts impressions and rewards reported by the browser', function () {
 });
 
 it('ignores reported impressions that cannot be real', function (array $event, ?string $visitor, string $agent) {
+    Exceptions::fake();
     $this->weights(['a' => 0.5, 'b' => 0.5, 'c' => 0], ['c' => 'retired']);
 
-    $this->beacon([$event], $visitor, $agent)->assertNoContent();
+    $this->beacon([$event], $visitor, $agent)->assertNoContent()->assertContent('');
+
+    // Ignored, not failed: nothing was thrown and swallowed on the way.
+    Exceptions::assertNothingReported();
 
     expect($this->stats('a')['impressions'] + $this->stats('b')['impressions'] + $this->stats('c')['impressions'])->toBe(0);
 })->with([
@@ -96,8 +101,45 @@ it('ignores reported impressions that cannot be real', function (array $event, ?
     'forged visitor' => [['type' => 'impression', 'experiment' => 'hero', 'variant' => 'b'], '<script>', TestCase::BROWSER],
     'bot' => [['type' => 'impression', 'experiment' => 'hero', 'variant' => 'b'], TestCase::VISITOR, 'Googlebot/2.1 (+http://www.google.com/bot.html)'],
     'wrong types' => [['type' => 'impression', 'experiment' => ['hero'], 'variant' => 5], TestCase::VISITOR, TestCase::BROWSER],
+    'experiment of the wrong type' => [['type' => 'impression', 'experiment' => ['hero'], 'variant' => 'b'], TestCase::VISITOR, TestCase::BROWSER],
+    'variant of the wrong type' => [['type' => 'impression', 'experiment' => 'hero', 'variant' => 5], TestCase::VISITOR, TestCase::BROWSER],
+    'no variant' => [['type' => 'impression', 'experiment' => 'hero'], TestCase::VISITOR, TestCase::BROWSER],
     'unknown type' => [['type' => 'click', 'experiment' => 'hero', 'variant' => 'b'], TestCase::VISITOR, TestCase::BROWSER],
+    'no type' => [['experiment' => 'hero', 'variant' => 'b'], TestCase::VISITOR, TestCase::BROWSER],
 ]);
+
+it('ignores events that are not objects', function () {
+    $this->weights(['a' => 0.5, 'b' => 0.5, 'c' => 0]);
+
+    $this->call('POST', '/bandit/events', cookies: ['bandit_vid' => self::VISITOR], server: ['HTTP_USER_AGENT' => self::BROWSER], content: '{"events":["impression",5,null,[["type"]]]}')
+        ->assertNoContent();
+
+    expect($this->stats('b')['impressions'])->toBe(0);
+});
+
+it('ignores rewards that cannot be real', function (array $event) {
+    $this->weights(['a' => 0, 'b' => 1, 'c' => 0]);
+    $this->visit('/component', ['hero' => 'b']);
+
+    $this->beacon([$event])->assertNoContent();
+
+    expect($this->stats('b')['rewards'])->toBe(0);
+})->with([
+    'no goal' => [['type' => 'reward']],
+    'goal of the wrong type' => [['type' => 'reward', 'goal' => ['signup']]],
+    'value that is not a number' => [['type' => 'reward', 'goal' => 'signup', 'value' => 'lots']],
+    'another goal' => [['type' => 'reward', 'goal' => 'purchase']],
+]);
+
+it('counts a reported reward with its value', function () {
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'purchase', 'reward' => 'numeric']);
+    $this->weights(['x' => 0, 'y' => 1], experiment: 'pricing', control: 'x');
+
+    $this->beacon([['type' => 'impression', 'experiment' => 'pricing', 'variant' => 'y']]);
+    $this->beacon([['type' => 'reward', 'goal' => 'purchase', 'value' => '19.5']])->assertNoContent();
+
+    expect($this->stats('y', 'pricing'))->toMatchArray(['rewards' => 1, 'reward_sum' => 19.5]);
+});
 
 it('counts reported impressions before the learner has run', function () {
     $this->beacon([['type' => 'impression', 'experiment' => 'hero', 'variant' => 'b']])->assertNoContent();
@@ -106,7 +148,7 @@ it('counts reported impressions before the learner has run', function () {
 });
 
 it('rejects malformed beacons', function (string $body) {
-    $this->call('POST', '/bandit/events', content: $body)->assertStatus(422);
+    $this->call('POST', '/bandit/events', content: $body)->assertStatus(422)->assertContent('');
 })->with(['', 'nope', '{"events":"x"}', '[]', json_encode(['events' => array_fill(0, 51, ['type' => 'reward', 'goal' => 'signup'])])]);
 
 it('sets no cookies for a beacon that counts nothing', function () {
@@ -196,4 +238,40 @@ it('leaves a switched off experiment cacheable', function () {
     $this->reconfigure(['bandit.enabled' => false]);
 
     expect($this->visit('/cached', visitor: null)->headers->get('Cache-Control'))->not->toContain('no-store');
+});
+
+it('accepts as many events in a beacon as its limit', function () {
+    $this->weights(['a' => 0, 'b' => 1, 'c' => 0]);
+    $events = array_fill(0, 49, ['type' => 'reward', 'goal' => 'nothing']);
+    $events[] = ['type' => 'impression', 'experiment' => 'hero', 'variant' => 'b'];
+
+    $this->beacon($events)->assertNoContent();
+
+    expect($this->stats('b')['impressions'])->toBe(1);
+});
+
+it('counts a reported reward without a value as one', function () {
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'purchase', 'reward' => 'numeric']);
+    $this->weights(['x' => 0, 'y' => 1], experiment: 'pricing', control: 'x');
+
+    $this->beacon([['type' => 'impression', 'experiment' => 'pricing', 'variant' => 'y']]);
+    $this->beacon([['type' => 'reward', 'goal' => 'purchase']]);
+
+    expect($this->stats('y', 'pricing'))->toMatchArray(['rewards' => 1, 'reward_sum' => 1.0]);
+});
+
+it('lets browsers cache the snapshots for the configured time', function () {
+    $this->reconfigure(['bandit.snapshots.max_age' => 120]);
+
+    expect($this->get('/bandit/snapshots')->headers->get('Cache-Control'))->toContain('max-age=120');
+});
+
+it('applies the configured middleware to the events endpoint only', function () {
+    $events = collect(app('router')->getRoutes())->first(fn ($route) => $route->getName() === 'bandit.events');
+    $snapshots = collect(app('router')->getRoutes())->first(fn ($route) => $route->getName() === 'bandit.snapshots');
+
+    expect($events->uri())->toBe('bandit/events')
+        ->and($events->methods())->toBe(['POST'])
+        ->and($snapshots->uri())->toBe('bandit/snapshots')
+        ->and($snapshots->gatherMiddleware())->toBe([]);
 });

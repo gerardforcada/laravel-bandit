@@ -3,6 +3,7 @@
 use Forcada\Bandit\Experiment;
 use Forcada\Bandit\RewardType;
 use Forcada\Bandit\Snapshot;
+use Forcada\Bandit\UnknownExperiment;
 
 it('builds from a definition and defaults', function () {
     $experiment = Experiment::fromArray('hero', [
@@ -63,3 +64,40 @@ it('starts from an even split', function () {
             'c' => ['weight' => 0.333333, 'status' => 'active'],
         ]]);
 });
+
+it('knows its variants', function () {
+    $experiment = Experiment::fromArray('hero', ['variants' => ['a', 'b'], 'goal' => 'g']);
+
+    expect($experiment->has('a'))->toBeTrue()
+        ->and($experiment->has('c'))->toBeFalse()
+        ->and($experiment->has('0'))->toBeFalse();
+});
+
+it('takes the definition over the defaults, key by key', function () {
+    $experiment = Experiment::fromArray('hero', [
+        'variants' => ['a', 'b'],
+        'goal' => 'g',
+        'options' => ['epsilon' => 0.5],
+        'decay' => ['window' => 60],
+    ], [
+        'options' => ['epsilon' => 0.1, 'draws' => 500],
+        'decay' => ['half_life' => 30, 'window' => 90],
+        'rules' => ['min_impressions' => 7],
+    ]);
+
+    expect($experiment->options)->toBe(['epsilon' => 0.5, 'draws' => 500])
+        ->and($experiment->halfLife)->toBe(30)
+        ->and($experiment->statsWindow)->toBe(60)
+        ->and($experiment->minImpressions)->toBe(7)
+        ->and($experiment->policy)->toBe('thompson')
+        ->and($experiment->window)->toBe(86400)
+        ->and($experiment->reward)->toBe(RewardType::Binary);
+});
+
+it('names the experiment in its error for an unknown one', function () {
+    expect((new UnknownExperiment('nope'))->getMessage())->toBe('Unknown experiment [nope].');
+});
+
+it('rejects an unknown reward type', function () {
+    Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'reward' => 'stars']);
+})->throws(ValueError::class);

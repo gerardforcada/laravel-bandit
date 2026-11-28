@@ -68,3 +68,18 @@ it('leaves impressions to the browser in client mode', function () {
 it('emits no marker in server mode', function () {
     $this->visit('/component')->assertDontSee('data-bandit-impression', false);
 });
+
+it('renders nothing but the slot in server mode', function () {
+    expect(trim($this->visit('/component')->getContent()))->toBe('BBB')
+        ->and(Bandit::marker('hero', 'b'))->toBe('')
+        ->and(Bandit::marker('hero'))->toBe('');
+});
+
+it('marks the variant it is given, or the visitor\'s own', function () {
+    $this->reconfigure(['bandit.impressions' => 'client']);
+    $this->app['router']->middleware('web')->get('/markers', fn () => Bandit::marker('hero', 'c').'|'.Bandit::marker('hero'));
+
+    $this->visit('/markers', ['hero' => 'b'])->assertContent(
+        '<template data-bandit-impression="hero.c"></template>|<template data-bandit-impression="hero.b"></template>',
+    );
+});

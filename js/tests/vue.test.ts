@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
 import { Bandit } from '../src/index';
 import { createBandit, Experiment, useVariant } from '../src/vue';
@@ -79,6 +79,36 @@ describe('Experiment component', () => {
 
         expect(sent).toHaveLength(1);
         expect(sent[0]!.events).toHaveLength(1);
+    });
+});
+
+describe('plugin', () => {
+    it('creates the client from options', () => {
+        const root = document.createElement('div');
+
+        createApp({ render: () => h(Experiment, { name: 'hero' }, slots) })
+            .use(createBandit({ assignments: { hero: 'a' } }))
+            .mount(root);
+
+        expect(root.textContent).toBe('AAA');
+    });
+
+    it('creates a client with the defaults when given nothing', () => {
+        const root = document.createElement('div');
+        const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ experiments: {} }));
+
+        createApp({ render: () => h(Experiment, { name: 'hero' }, slots) })
+            .use(createBandit())
+            .mount(root);
+
+        expect(root.textContent).toBe('DEFAULT');
+        fetch.mockRestore();
+    });
+
+    it('renders nothing without a matching or default slot', () => {
+        const root = mount(new Bandit({ assignments: { hero: 'c' } }), () => h(Experiment, { name: 'hero' }, { a: slots.a }));
+
+        expect(root.textContent).toBe('');
     });
 });
 

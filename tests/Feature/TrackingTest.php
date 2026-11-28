@@ -1,6 +1,13 @@
 <?php
 
+use Forcada\Bandit\Context;
+use Forcada\Bandit\Contracts\BotDetector;
+use Forcada\Bandit\Contracts\EventLog;
+use Forcada\Bandit\Experiment;
 use Forcada\Bandit\Facades\Bandit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 
 beforeEach(fn () => $this->weights(['a' => 0, 'b' => 1, 'c' => 0]));
 
@@ -211,3 +218,184 @@ it('keeps the trials of other experiments in the cookie and drops expired ones',
 
     expect($this->cookie($response, 'bandit_seen'))->toBe('hero.b.'.($now + 86400).'~pricing.x.'.($now + 50));
 });
+
+it('rewards the variant the visitor moved to', function () {
+    $this->visit('/component', ['hero' => 'b']);
+    $this->visit('/component', ['hero' => 'c']);
+    $this->visit('/signup', ['hero' => 'c']);
+
+    expect($this->stats('b')['rewards'])->toBe(0)
+        ->and($this->stats('c')['rewards'])->toBe(1);
+});
+
+it('rewards a new trial even when the previous one was rewarded moments before', function () {
+    $this->visit('/component', ['hero' => 'b']);
+    $this->visit('/signup', ['hero' => 'b']);
+    $this->visit('/component', ['hero' => 'c']);
+    $this->visit('/signup', ['hero' => 'c']);
+    $this->visit('/signup', ['hero' => 'c']);
+
+    expect($this->stats('b')['rewards'])->toBe(1)
+        ->and($this->stats('c')['rewards'])->toBe(1);
+});
+
+it('gives a new visitor one id for everything counted in a request', function () {
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'signup']);
+    $this->weights(['x' => 0, 'y' => 1], experiment: 'pricing', control: 'x');
+    $this->app['router']->middleware('web')->get('/both', function () {
+        Bandit::shows('hero', 'b');
+        Bandit::shows('pricing', 'y');
+
+        return 'ok';
+    });
+
+    $first = $this->visit('/both', visitor: null);
+    $this->visit('/signup', visitor: $this->cookie($first, 'bandit_vid'));
+
+    expect($this->stats('b')['rewards'])->toBe(1)
+        ->and($this->stats('y', 'pricing')['rewards'])->toBe(1);
+});
+
+it('replaces a visitor id that is not valid', function (string $id) {
+    $response = $this->visit('/component', ['hero' => 'b'], visitor: $id);
+
+    expect($this->cookie($response, 'bandit_vid'))->toMatch('/^[0-9a-f-]{36}$/')
+        ->and($this->stats('b')['impressions'])->toBe(1);
+})->with(['<script>', 'short', str_repeat('a', 65), 'has spaces in it']);
+
+it('counts again from the second the cookie stops covering the trial', function () {
+    $this->travelTo('2026-11-27 10:00:00');
+    $now = strtotime('2026-11-27 10:00:00 UTC');
+
+    $this->visit('/component', ['hero' => 'b'], visitor: 'covered-visitor-0001', seen: ['hero' => ['variant' => 'b', 'until' => $now + 1]]);
+
+    expect($this->stats('b')['impressions'])->toBe(0);
+
+    $this->visit('/component', ['hero' => 'b'], visitor: 'expired-visitor-0001', seen: ['hero' => ['variant' => 'b', 'until' => $now]]);
+
+    expect($this->stats('b')['impressions'])->toBe(1);
+});
+
+it('drops from the cookie a trial that ends this very second', function () {
+    $this->travelTo('2026-11-27 10:00:00');
+    $now = strtotime('2026-11-27 10:00:00 UTC');
+
+    $response = $this->visit('/component', ['hero' => 'b'], seen: [
+        'ending' => ['variant' => 'x', 'until' => $now],
+        'open' => ['variant' => 'y', 'until' => $now + 1],
+    ]);
+
+    expect($this->cookie($response, 'bandit_seen'))->toBe('hero.b.'.($now + 86400).'~open.y.'.($now + 1));
+});
+
+it('records the squares of numeric rewards', function () {
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'purchase', 'reward' => 'numeric']);
+    $this->weights(['x' => 0, 'y' => 1], experiment: 'pricing', control: 'x');
+    $this->app['router']->middleware('web')->get('/pricing', fn () => Bandit::shows('pricing', 'y') ? 'y' : 'x');
+    $this->app['router']->middleware('web')->get('/purchase', function () {
+        Bandit::reward('purchase', 3.0);
+
+        return 'ok';
+    });
+
+    $this->visit('/pricing');
+    $this->visit('/purchase');
+
+    expect((float) DB::table('bandit_stats')->where('experiment', 'pricing')->sum('reward_squares'))->toBe(9.0);
+});
+
+it('tells the event log about every impression and reward it counts', function () {
+    $log = new RecordingEventLog;
+    $this->app->instance(EventLog::class, $log);
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'purchase', 'reward' => 'numeric']);
+    $this->weights(['x' => 0, 'y' => 1], experiment: 'pricing', control: 'x');
+    $this->app['router']->middleware('web')->get('/pricing', fn () => Bandit::shows('pricing', 'y') ? 'y' : 'x');
+    $this->app['router']->middleware('web')->get('/purchase', function () {
+        Bandit::reward('purchase', 19.5);
+
+        return 'ok';
+    });
+
+    $this->visit('/component', ['hero' => 'b']);
+    $this->visit('/component', ['hero' => 'b']);
+    $this->visit('/signup', ['hero' => 'b']);
+    $this->visit('/signup', ['hero' => 'b']);
+    $this->visit('/pricing');
+    $this->visit('/purchase');
+
+    expect($log->events)->toBe([
+        ['impression', 'hero', 'b', self::VISITOR, false, 1.0],
+        ['reward', 'hero', 'b', self::VISITOR, false, 1.0],
+        ['impression', 'pricing', 'y', self::VISITOR, false, 1.0],
+        ['reward', 'pricing', 'y', self::VISITOR, false, 19.5],
+    ]);
+});
+
+it('tells the event log nothing for bots or switched off experiments', function () {
+    $log = new RecordingEventLog;
+    $this->app->instance(EventLog::class, $log);
+
+    $this->visit('/component', agent: 'Googlebot/2.1 (+http://www.google.com/bot.html)');
+    $this->reconfigure(['bandit.enabled' => false]);
+    $this->app->instance(EventLog::class, $log);
+    $this->visit('/component');
+    $this->visit('/signup');
+
+    expect($log->events)->toBe([]);
+});
+
+final class RecordingEventLog implements EventLog
+{
+    /** @var list<array{string, string, string, ?string, bool, float}> */
+    public array $events = [];
+
+    public function record(string $type, Experiment $experiment, string $variant, Context $context, float $value = 1.0): void
+    {
+        $this->events[] = [$type, $experiment->name, $variant, $context->visitorId, $context->bot, $value];
+    }
+}
+
+it('tells the event log the id a new visitor was just given', function () {
+    $log = new RecordingEventLog;
+    $this->app->instance(EventLog::class, $log);
+
+    $response = $this->visit('/component', ['hero' => 'b'], visitor: null);
+
+    expect($log->events)->toBe([['impression', 'hero', 'b', $this->cookie($response, 'bandit_vid'), false, 1.0]]);
+});
+
+it('asks whether the visitor is a bot once per request', function () {
+    CountingBotDetector::$calls = 0;
+    $this->reconfigure(['bandit.bots.detector' => CountingBotDetector::class]);
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'signup']);
+    $this->weights(['a' => 0, 'b' => 1, 'c' => 0]);
+    $this->weights(['x' => 0, 'y' => 1], experiment: 'pricing', control: 'x');
+    $this->app['router']->middleware('web')->get('/both', fn () => Bandit::variant('hero').Bandit::variant('pricing').(Bandit::shows('hero', 'b') ? '!' : '?'));
+
+    $this->visit('/both')->assertContent('by!');
+
+    expect(CountingBotDetector::$calls)->toBe(1);
+});
+
+it('ignores a cookie sent as a list instead of a value', function () {
+    Exceptions::fake();
+
+    $this->call('GET', '/component', cookies: ['bandit' => ['hero.c'], 'bandit_vid' => ['x'], 'bandit_seen' => ['y']], server: ['HTTP_USER_AGENT' => self::BROWSER])
+        ->assertOk()
+        ->assertSee('BBB');
+
+    Exceptions::assertNothingReported();
+    expect($this->stats('b')['impressions'])->toBe(1);
+});
+
+final class CountingBotDetector implements BotDetector
+{
+    public static int $calls = 0;
+
+    public function isBot(Request $request): bool
+    {
+        self::$calls++;
+
+        return false;
+    }
+}

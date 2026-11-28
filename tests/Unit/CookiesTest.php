@@ -29,3 +29,16 @@ it('drops trial entries that are malformed', function () {
     expect(TrialCookie::decode('hero.b~hero.b.soon~.b.5~plan.x.1800000000~plan.y'))
         ->toBe(['plan' => ['variant' => 'x', 'until' => 1800000000]]);
 });
+
+it('decodes in the order of the experiment names', function () {
+    expect(AssignmentCookie::decode('pricing.a~home.b'))->toBe(['home' => 'b', 'pricing' => 'a'])
+        ->and(TrialCookie::decode('pricing.a.5~home.b.9'))->toBe([
+            'home' => ['variant' => 'b', 'until' => 9],
+            'pricing' => ['variant' => 'a', 'until' => 5],
+        ]);
+});
+
+it('keeps the last of two entries for the same experiment', function () {
+    expect(AssignmentCookie::decode('hero.a~hero.b'))->toBe(['hero' => 'b'])
+        ->and(TrialCookie::decode(null))->toBe([]);
+});

@@ -5,3 +5,4 @@
 /js/dist/
 *.md
 !README.md
+/js/coverage/

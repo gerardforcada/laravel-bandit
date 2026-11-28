@@ -1,5 +1,7 @@
 <?php
 
+use Forcada\Bandit\ArmStats;
+use Forcada\Bandit\RewardType;
 use Forcada\Bandit\Stats\ArrayStatsStore;
 use Forcada\Bandit\Stats\StatsAggregator;
 
@@ -45,4 +47,54 @@ it('ignores results older than the window', function () {
     $stats = $this->aggregator->aggregate(experiment(['decay' => ['window' => 7200]]), $bucket);
 
     expect($stats['*']['a']->impressions)->toBe(11.0);
+});
+
+it('has no mean and no variance without impressions', function () {
+    $empty = new ArmStats;
+
+    expect($empty->mean(RewardType::Binary))->toBe(0.0)
+        ->and($empty->mean(RewardType::Numeric))->toBe(0.0)
+        ->and($empty->variance())->toBe(0.0);
+});
+
+it('computes the mean and variance of the reward per impression', function () {
+    // Four impressions rewarded 0, 0, 10 and 30.
+    $arm = new ArmStats(4, 2, 40, 1000);
+
+    expect($arm->mean(RewardType::Binary))->toBe(0.5)
+        ->and($arm->mean(RewardType::Numeric))->toBe(10.0)
+        ->and($arm->variance())->toBe(150.0);
+});
+
+it('never reports a negative variance from rounding', function () {
+    expect((new ArmStats(3, 3, 0.3, 0.03 - 1e-12))->variance())->toBe(0.0);
+});
+
+it('has a mean from the first impression', function () {
+    $arm = new ArmStats(1, 1, 7.0, 49.0);
+
+    expect($arm->mean(RewardType::Binary))->toBe(1.0)
+        ->and($arm->mean(RewardType::Numeric))->toBe(7.0)
+        ->and($arm->variance())->toBe(0.0);
+
+    expect((new ArmStats(0.5, 0.25, 2.0, 16.0))->mean(RewardType::Numeric))->toBe(4.0)
+        ->and((new ArmStats(0.5, 0.25, 2.0, 16.0))->variance())->toBe(16.0);
+});
+
+it('adds results up with a weight', function () {
+    $sum = (new ArmStats(10, 2, 20, 200))->plus(new ArmStats(4, 2, 8, 40), 0.5);
+
+    expect([$sum->impressions, $sum->rewards, $sum->rewardSum, $sum->rewardSquares])->toBe([12.0, 3.0, 24.0, 220.0]);
+});
+
+it('counts the age of a bucket from its start and never as negative', function () {
+    $bucket = intdiv($this->now, 3600) * 3600;
+    $this->store->record('hero', '*', 'a', impressions: 100, at: $bucket + 3600);
+    $this->store->record('hero', '*', 'a', impressions: 100, at: $bucket - 1800);
+
+    // The first bucket starts in the future of "now": it counts whole. The second one
+    // started a whole hour ago, however late in it the results came.
+    $stats = $this->aggregator->aggregate(experiment(['decay' => ['half_life' => 3600]]), $bucket);
+
+    expect($stats['*']['a']->impressions)->toEqualWithDelta(150.0, 1e-9);
 });

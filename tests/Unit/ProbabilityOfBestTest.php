@@ -68,3 +68,49 @@ it('handles numeric variants that never converted', function () {
 
     expect($best['a'])->toEqualWithDelta(0.5, 0.05);
 });
+
+it('follows the documented normal posterior for numeric rewards', function () {
+    // a: 2 impressions worth 0.6 in all; b: 3 impressions worth 0.6 in all. Each arm's
+    // variance is blended with one observation of the pooled variance (0.0104), giving
+    // standard errors of 0.0712 and 0.0503, and P(a > b) = 0.8743.
+    $best = probability()->compute([
+        'a' => new ArmStats(2, 2, 0.6, 0.20),
+        'b' => new ArmStats(3, 3, 0.6, 0.14),
+    ], RewardType::Numeric, 80000);
+
+    expect($best['a'])->toEqualWithDelta(0.8743, 0.01)
+        ->and($best['a'] + $best['b'])->toEqualWithDelta(1.0, 1e-9);
+});
+
+it('uses the data of a numeric variant from its first impression', function () {
+    // a has one impression worth 0.5; its own mean is used, not the pooled one: P(a > b) = 0.9939.
+    $best = probability()->compute([
+        'a' => new ArmStats(1, 1, 0.5, 0.25),
+        'b' => new ArmStats(4, 4, 0.8, 0.2),
+    ], RewardType::Numeric, 80000);
+
+    expect($best['a'])->toEqualWithDelta(0.9939, 0.005);
+});
+
+it('draws at least once', function () {
+    $best = probability()->compute(['a' => binary(10, 5), 'b' => binary(10, 5)], RewardType::Binary, 0);
+
+    expect(array_sum($best))->toBe(1.0);
+});
+
+it('answers in the order of the variant names', function () {
+    $best = probability()->compute(['b' => binary(10, 5), 'a' => binary(10, 5)], RewardType::Binary, 10);
+
+    expect(array_keys($best))->toBe(['a', 'b']);
+});
+
+it('ignores more rewards than impressions instead of failing', function () {
+    $best = probability()->compute(['a' => binary(5, 9), 'b' => binary(5, 0)], RewardType::Binary, 2000);
+
+    expect($best['a'])->toBeGreaterThan(0.95);
+});
+
+it('has nothing to say without variants', function () {
+    expect(probability()->compute([], RewardType::Binary))->toBe([])
+        ->and(probability()->compute([], RewardType::Numeric))->toBe([]);
+});

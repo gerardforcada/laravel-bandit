@@ -2,10 +2,15 @@
 
 use Forcada\Bandit\Contracts\SnapshotStore;
 use Forcada\Bandit\Contracts\StatsStore;
+use Forcada\Bandit\Experiment;
+use Forcada\Bandit\Facades\Bandit;
+use Forcada\Bandit\Models\Experiment as ExperimentModel;
 use Forcada\Bandit\Snapshot;
 use Forcada\Bandit\Stats\BufferedStatsStore;
 use Forcada\Bandit\Stats\DatabaseStatsStore;
 use Forcada\Bandit\Stats\StatsConfig;
+use Forcada\Bandit\Trials\TrialStore;
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -279,4 +284,85 @@ it('keeps an explicit stats driver and flush mode', function () {
 it('counts straight into the database with the default settings and cache store', function () {
     expect(config('bandit.stats.driver'))->toBe('auto')
         ->and($this->app->make(StatsStore::class))->toBeInstanceOf(DatabaseStatsStore::class);
+});
+
+it('opens a trial when the one it lost the race to has just ended', function () {
+    // The add fails because a trial exists, and by the time it is read it has expired.
+    $cache = Mockery::mock(Repository::class);
+    $cache->shouldReceive('add')->once()->andReturnFalse();
+    $cache->shouldReceive('get')->once()->andReturnNull();
+    $cache->shouldReceive('put')->once()->withArgs(fn ($key, $data, $ttl) => $data['variant'] === 'b' && $ttl === 600)->andReturnTrue();
+    $experiment = Experiment::fromArray('hero', ['variants' => ['a', 'b'], 'goal' => 'g', 'attribution_window' => 600]);
+
+    [$trial, $opened] = (new TrialStore($cache))->open($experiment, 'visitor', 'b', '*');
+
+    expect($opened)->toBeTrue()->and($trial->variant)->toBe('b');
+});
+
+it('keeps trials and their rewards apart by experiment and visitor', function () {
+    $trials = $this->app->make(TrialStore::class);
+    $hero = Experiment::fromArray('hero', ['variants' => ['a', 'b'], 'goal' => 'g']);
+    $plan = Experiment::fromArray('plan', ['variants' => ['a', 'b'], 'goal' => 'g']);
+    $this->travelTo('2026-11-27 10:00:00');
+
+    [$first, $opened] = $trials->open($hero, 'one', 'a', '*');
+    [, $again] = $trials->open($hero, 'one', 'a', '*');
+    [, $other] = $trials->open($hero, 'two', 'a', '*');
+    [, $elsewhere] = $trials->open($plan, 'one', 'a', '*');
+
+    expect([$opened, $again, $other, $elsewhere])->toBe([true, false, true, true])
+        ->and($first->startedAt)->toBe(strtotime('2026-11-27 10:00:00 UTC'))
+        ->and($first->segment)->toBe('*')
+        ->and($trials->current($hero, 'one'))->toEqual($first)
+        ->and($trials->current($hero, 'nobody'))->toBeNull()
+        ->and($trials->convert($hero, 'one', $first))->toBeTrue()
+        ->and($trials->convert($hero, 'one', $first))->toBeFalse()
+        ->and($trials->convert($hero, 'two', $first))->toBeTrue()
+        ->and($trials->convert($plan, 'one', $first))->toBeTrue();
+});
+
+it('keeps a trial open for the attribution window and not a second longer', function () {
+    $trials = $this->app->make(TrialStore::class);
+    $hero = Experiment::fromArray('hero', ['variants' => ['a', 'b'], 'goal' => 'g', 'attribution_window' => 600]);
+    $this->travelTo('2026-11-27 10:00:00');
+    $trials->open($hero, 'one', 'a', '*');
+
+    $this->travelTo('2026-11-27 10:09:59');
+    expect($trials->current($hero, 'one'))->not->toBeNull();
+
+    $this->travelTo('2026-11-27 10:10:00');
+    expect($trials->current($hero, 'one'))->toBeNull();
+});
+
+it('keeps its tables on the configured connection', function () {
+    config(['database.connections.secondary' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']]);
+    $this->reconfigure(['bandit.connection' => 'secondary', 'bandit.experiments.driver' => 'database']);
+    (require __DIR__.'/../../database/migrations/2026_01_01_000000_create_bandit_tables.php')->up();
+
+    ExperimentModel::create(['name' => 'plan', 'definition' => ['variants' => ['x', 'y'], 'goal' => 'signup']]);
+    $this->weights(['x' => 0, 'y' => 1], experiment: 'plan', control: 'x');
+    $this->app['router']->middleware('web')->get('/plan', fn () => Bandit::shows('plan', 'y') ? 'y' : 'x');
+
+    $this->visit('/plan')->assertContent('y');
+
+    $secondary = DB::connection('secondary');
+
+    expect((new ExperimentModel)->getConnectionName())->toBe('secondary')
+        ->and($secondary->table('bandit_experiments')->count())->toBe(1)
+        ->and($secondary->table('bandit_snapshots')->count())->toBe(1)
+        ->and((int) $secondary->table('bandit_stats')->sum('impressions'))->toBe(1)
+        ->and(DB::table('bandit_experiments')->count())->toBe(0)
+        ->and(DB::table('bandit_snapshots')->count())->toBe(0)
+        ->and(DB::table('bandit_stats')->count())->toBe(0);
+
+    (require __DIR__.'/../../database/migrations/2026_01_01_000000_create_bandit_tables.php')->down();
+
+    expect($secondary->getSchemaBuilder()->hasTable('bandit_stats'))->toBeFalse()
+        ->and($secondary->getSchemaBuilder()->hasTable('bandit_snapshots'))->toBeFalse()
+        ->and($secondary->getSchemaBuilder()->hasTable('bandit_experiments'))->toBeFalse()
+        ->and(DB::getSchemaBuilder()->hasTable('bandit_stats'))->toBeTrue();
+});
+
+it('uses the application connection unless told otherwise', function () {
+    expect((new ExperimentModel)->getConnectionName())->toBeNull();
 });

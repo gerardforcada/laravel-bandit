@@ -14,7 +14,8 @@ foreach (json_decode(file_get_contents(__DIR__.'/../fixtures/selector.json'), tr
 }
 
 it('picks like every other implementation', function (string $control, array $payload, float|int $random, string $expected) {
-    $experiment = new Experiment('hero', array_keys($payload['*']), $control, 'goal');
+    $variants = array_unique(array_merge([$control], ...array_values(array_map('array_keys', $payload))));
+    $experiment = new Experiment('hero', array_values($variants), $control, 'goal');
     $snapshot = new Snapshot('hero', Snapshot::WEIGHTS, 1, $control, $payload);
 
     expect((new WeightedSelector)->select($snapshot, $experiment, new Context, (float) $random))->toBe($expected);
