@@ -2,7 +2,7 @@
 
 namespace Forcada\Bandit\Http\Controllers;
 
-use Forcada\Bandit\Bandit;
+use Forcada\Bandit\Snapshots\SnapshotPublisher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -13,9 +13,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class SnapshotController
 {
-    public function __invoke(Request $request, Bandit $bandit): Response
+    public function __invoke(Request $request, SnapshotPublisher $publisher): Response
     {
-        $response = new JsonResponse(['experiments' => (object) $bandit->snapshots()]);
+        $response = JsonResponse::fromJsonString($publisher->document());
         $response->setEtag(sha1((string) $response->getContent()));
         $response->setPublic();
         $response->setMaxAge((int) config('bandit.snapshots.max_age'));

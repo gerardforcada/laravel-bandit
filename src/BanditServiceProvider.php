@@ -18,6 +18,7 @@ use Forcada\Bandit\Math\Sampler;
 use Forcada\Bandit\Policies\PolicyRegistry;
 use Forcada\Bandit\Selectors\SelectorRegistry;
 use Forcada\Bandit\Snapshots\DatabaseSnapshotStore;
+use Forcada\Bandit\Snapshots\SnapshotPublisher;
 use Forcada\Bandit\Stats\BufferedStatsStore;
 use Forcada\Bandit\Stats\DatabaseStatsStore;
 use Forcada\Bandit\Stats\StatsConfig;
@@ -195,6 +196,13 @@ final class BanditServiceProvider extends ServiceProvider
             'buffered' => $app->make(BufferedStatsStore::class),
             default => throw new InvalidArgumentException("Unknown stats driver [{$driver}]."),
         });
+
+        $this->app->singleton(SnapshotPublisher::class, fn (Application $app) => new SnapshotPublisher(
+            $app->make(Bandit::class),
+            $app->make('filesystem'),
+            $app['config']['bandit.snapshots.disk'],
+            $app['config']['bandit.snapshots.path'],
+        ));
 
         $this->app->singleton(SnapshotStore::class, fn (Application $app) => new DatabaseSnapshotStore(
             $app['db'],

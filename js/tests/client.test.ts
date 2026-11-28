@@ -202,6 +202,22 @@ describe('loading snapshots', () => {
         expect(await missing.variant('hero')).toBeNull();
     });
 
+    it('fetches the snapshots from where they are published', async () => {
+        fakeBeacon();
+        const calls: string[] = [];
+        const bandit = new Bandit({
+            snapshotsUrl: 'https://cdn.shop.test/bandit/snapshots.json',
+            fetch: async (url) => {
+                calls.push(String(url));
+
+                return Response.json({ experiments: { hero: weights({ a: 0, b: 1 }) } });
+            },
+        });
+
+        expect(await bandit.variant('hero')).toBe('b');
+        expect(calls).toEqual(['https://cdn.shop.test/bandit/snapshots.json']);
+    });
+
     it('resolves at once when the snapshots are already here', async () => {
         const fetch = fakeFetch({});
         const bandit = new Bandit({ snapshots: {}, fetch });

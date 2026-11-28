@@ -11,6 +11,8 @@ type BanditEvent =
 export interface BanditOptions {
     /** Path or URL the application serves the package routes under. */
     endpoint?: string;
+    /** Where the snapshots are, when the application publishes them somewhere else, such as a CDN. */
+    snapshotsUrl?: string;
     /** Variants the application already chose for this visitor, e.g. shared as page props. */
     assignments?: Record<string, string>;
     /** Snapshots the application inlined in the page, to skip fetching them. */
@@ -27,6 +29,7 @@ export interface BanditOptions {
  */
 export class Bandit {
     private readonly endpoint: string;
+    private readonly snapshotsUrl: string;
     private readonly assignments: Record<string, string>;
     private readonly cookie: CookieOptions;
     private readonly random: () => number;
@@ -39,6 +42,7 @@ export class Bandit {
 
     constructor(options: BanditOptions = {}) {
         this.endpoint = (options.endpoint ?? '/bandit').replace(/\/+$/, '');
+        this.snapshotsUrl = options.snapshotsUrl ?? `${this.endpoint}/snapshots`;
         this.assignments = { ...options.assignments };
         this.snapshots = options.snapshots ?? null;
         this.cookie = { ...defaultCookie, ...options.cookie };
@@ -192,7 +196,7 @@ export class Bandit {
 
     private async fetchSnapshots(): Promise<Record<string, Snapshot>> {
         try {
-            const response = await this.fetcher!(`${this.endpoint}/snapshots`, { headers: { Accept: 'application/json' } });
+            const response = await this.fetcher!(this.snapshotsUrl, { headers: { Accept: 'application/json' } });
 
             if (!response.ok) {
                 return {};

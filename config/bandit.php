@@ -136,6 +136,11 @@ return [
     'snapshots' => [
         // Seconds browsers and proxies may cache the public snapshots document.
         'max_age' => 30,
+
+        // Filesystem disk bandit:learn also writes the document to, publicly readable,
+        // so it can be served from a CDN. Null writes it nowhere.
+        'disk' => env('BANDIT_SNAPSHOTS_DISK'),
+        'path' => env('BANDIT_SNAPSHOTS_PATH', 'bandit/snapshots.json'),
     ],
 
     /*

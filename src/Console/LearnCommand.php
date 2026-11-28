@@ -4,6 +4,7 @@ namespace Forcada\Bandit\Console;
 
 use Forcada\Bandit\Contracts\StatsStore;
 use Forcada\Bandit\Snapshot;
+use Forcada\Bandit\Snapshots\SnapshotPublisher;
 use Forcada\Bandit\Stats\BufferedStatsStore;
 use Forcada\Bandit\Trainer;
 use Illuminate\Console\Command;
@@ -21,10 +22,10 @@ final class LearnCommand extends Command
 
     private bool $running = true;
 
-    public function handle(Trainer $trainer, StatsStore $stats, ExceptionHandler $exceptions): int
+    public function handle(Trainer $trainer, StatsStore $stats, SnapshotPublisher $publisher, ExceptionHandler $exceptions): int
     {
         if ($this->option('every') === null) {
-            $this->learn($trainer, $stats);
+            $this->learn($trainer, $stats, $publisher);
 
             return self::SUCCESS;
         }
@@ -39,7 +40,7 @@ final class LearnCommand extends Command
         // A long-lived process outlives database hiccups: report and try again next time.
         while ($this->running) {
             try {
-                $this->learn($trainer, $stats);
+                $this->learn($trainer, $stats, $publisher);
             } catch (Throwable $exception) {
                 $exceptions->report($exception);
             }
@@ -50,7 +51,7 @@ final class LearnCommand extends Command
         return self::SUCCESS;
     }
 
-    private function learn(Trainer $trainer, StatsStore $stats): void
+    private function learn(Trainer $trainer, StatsStore $stats, SnapshotPublisher $publisher): void
     {
         if ($stats instanceof BufferedStatsStore) {
             $stats->flush();
@@ -59,6 +60,8 @@ final class LearnCommand extends Command
         foreach ($trainer->run($this->argument('experiment')) as $snapshot) {
             $this->line($snapshot->experiment.': '.$this->describe($snapshot));
         }
+
+        $publisher->publish();
     }
 
     private function describe(Snapshot $snapshot): string
