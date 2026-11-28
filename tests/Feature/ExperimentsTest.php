@@ -100,6 +100,8 @@ it('accepts custom experiment drivers', function () {
         }
     });
 
+    $this->weights(['one' => 0, 'two' => 1], experiment: 'fixed', control: 'two');
+
     expect(Bandit::variant('fixed'))->toBe('two');
 });
 

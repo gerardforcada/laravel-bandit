@@ -1,6 +1,7 @@
 <?php
 
 use Forcada\Bandit\Policies\ThompsonSampling;
+use Forcada\Bandit\Policies\Ucb1;
 use Forcada\Bandit\Policies\WeightsLearner;
 use Forcada\Bandit\Snapshot;
 
@@ -103,4 +104,43 @@ it('learns each segment on its own', function () {
     expect(array_keys($payload))->toEqualCanonicalizing(['*', 'mobile', 'desktop'])
         ->and($payload['mobile']['a']['weight'])->toBeGreaterThan(0.99)
         ->and($payload['desktop']['b']['weight'])->toBeGreaterThan(0.99);
+});
+
+it('holds a variant without data to an even share', function () {
+    // Against conversion rates of a few percent, a variant nothing is known about looks
+    // like the best by far. It gets its even share and no more.
+    $entries = learn([], ['a' => binary(5000, 150), 'b' => binary(5000, 250), 'c' => binary(0, 0)]);
+
+    expect($entries['c']['weight'])->toEqualWithDelta(1 / 3, 1e-6)
+        ->and($entries['b']['weight'])->toBeGreaterThan(0.6)
+        ->and(array_sum(array_column($entries, 'weight')))->toEqualWithDelta(1.0, 1e-5);
+});
+
+it('lets a variant take its full share once it has enough impressions', function () {
+    $entries = learn(['rules' => ['min_impressions' => 100]], ['a' => binary(5000, 150), 'b' => binary(5000, 150), 'c' => binary(100, 30)]);
+
+    expect($entries['c']['weight'])->toBeGreaterThan(0.99);
+});
+
+it('splits evenly while every variant is short of impressions', function () {
+    $entries = learn([], ['a' => binary(50, 1), 'b' => binary(50, 20), 'c' => binary(50, 2)]);
+
+    expect(array_column($entries, 'weight'))->each->toEqualWithDelta(1 / 3, 1e-6);
+});
+
+it('gives what a held variant loses to the others in proportion', function () {
+    $learner = new WeightsLearner(new Ucb1, probability());
+
+    // UCB1 alone would send everything to the untried variant.
+    $entries = $learner->learn(experiment(), ['*' => ['a' => binary(5000, 500), 'b' => binary(5000, 100), 'c' => binary(0, 0)]], 1)->payload['*'];
+
+    expect($entries['c']['weight'])->toEqualWithDelta(1 / 3, 1e-6)
+        ->and($entries['a']['weight'] + $entries['b']['weight'])->toEqualWithDelta(2 / 3, 1e-6);
+});
+
+it('does not hold back a variant that is under its even share', function () {
+    $entries = learn([], ['a' => binary(5000, 500), 'b' => binary(5000, 480), 'c' => binary(40, 0)]);
+
+    expect($entries['c']['weight'])->toBeLessThan(1 / 3)
+        ->and(array_sum(array_column($entries, 'weight')))->toEqualWithDelta(1.0, 1e-5);
 });

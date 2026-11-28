@@ -12,8 +12,10 @@ use Forcada\Bandit\VariantStatus;
 
 /**
  * Builds a "weights" snapshot from an allocator, applying the experiment's promotion rules.
- * Statuses are recomputed from the current results on every run, so a retired variant
- * comes back by itself when decay or a new variant changes the picture.
+ * Statuses are recomputed from the current results on every run. A variant retired
+ * because a winner was declared comes back when the winner no longer qualifies, as when
+ * a new variant joins. A variant retired by the floor gets no traffic, so its results
+ * only change, and it only comes back, when the experiment lets results decay.
  */
 final class WeightsLearner implements Learner
 {
@@ -50,16 +52,61 @@ final class WeightsLearner implements Learner
         $serving = array_filter($arms, fn (string $name) => $statuses[$name] !== VariantStatus::Retired, ARRAY_FILTER_USE_KEY);
         $weights = count($serving) === 1 ? [array_key_first($serving) => 1.0] : $this->allocator->allocate($serving, $experiment);
         $total = array_sum($weights);
+        $weights = array_map(fn (float $weight) => $total > 0.0 ? $weight / $total : 1.0 / count($weights), $weights);
+        $weights = $this->cap($weights, $serving, $experiment->minImpressions);
         $entries = [];
 
         foreach ($arms as $name => $arm) {
             $entries[$name] = [
-                'weight' => $total > 0.0 ? round(($weights[$name] ?? 0.0) / $total, 6) : 0.0,
+                'weight' => round($weights[$name] ?? 0.0, 6),
                 'status' => $statuses[$name]->value,
             ];
         }
 
         return $entries;
+    }
+
+    /**
+     * Hold every variant that is short of impressions to an even share at most. A policy
+     * is optimistic about a variant it knows nothing about, and would otherwise send it
+     * most of the traffic before there is any evidence for it. What is taken from such a
+     * variant goes to the others in proportion to their shares.
+     *
+     * @param  array<string, float>  $weights  shares adding up to 1
+     * @param  array<string, ArmStats>  $arms
+     * @return array<string, float>
+     */
+    private function cap(array $weights, array $arms, int $minImpressions): array
+    {
+        $limit = 1.0 / count($weights);
+        $held = [];
+
+        while (true) {
+            $over = array_filter(
+                $weights,
+                fn (float $weight, string|int $name) => ! isset($held[$name]) && $arms[$name]->impressions < $minImpressions && $weight > $limit + 1e-12,
+                ARRAY_FILTER_USE_BOTH,
+            );
+
+            if ($over === []) {
+                return $weights;
+            }
+
+            $excess = 0.0;
+
+            foreach ($over as $name => $weight) {
+                $excess += $weight - $limit;
+                $weights[$name] = $limit;
+                $held[$name] = true;
+            }
+
+            $free = array_diff_key($weights, $held);
+            $freeTotal = array_sum($free);
+
+            foreach ($free as $name => $weight) {
+                $weights[$name] += $freeTotal > 0.0 ? $excess * $weight / $freeTotal : $excess / count($free);
+            }
+        }
     }
 
     /**

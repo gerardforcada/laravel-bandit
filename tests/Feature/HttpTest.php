@@ -23,7 +23,17 @@ it('publishes the snapshots', function () {
                 'c' => ['weight' => 0, 'status' => 'retired'],
             ]],
         ],
-        'pricing' => ['enabled' => false, 'control' => 'x', 'type' => null, 'version' => null, 'payload' => null],
+        // Not learned yet: an even split.
+        'pricing' => [
+            'enabled' => true,
+            'control' => 'x',
+            'type' => 'weights',
+            'version' => 0,
+            'payload' => ['*' => [
+                'x' => ['weight' => 0.5, 'status' => 'active'],
+                'y' => ['weight' => 0.5, 'status' => 'active'],
+            ]],
+        ],
     ]]);
 
     expect($response->headers->get('Cache-Control'))->toContain('public')->toContain('max-age=30')
@@ -89,10 +99,10 @@ it('ignores reported impressions that cannot be real', function (array $event, ?
     'unknown type' => [['type' => 'click', 'experiment' => 'hero', 'variant' => 'b'], TestCase::VISITOR, TestCase::BROWSER],
 ]);
 
-it('ignores reported impressions before the learner has run', function () {
+it('counts reported impressions before the learner has run', function () {
     $this->beacon([['type' => 'impression', 'experiment' => 'hero', 'variant' => 'b']])->assertNoContent();
 
-    expect($this->stats('b')['impressions'])->toBe(0);
+    expect($this->stats('b')['impressions'])->toBe(1);
 });
 
 it('rejects malformed beacons', function (string $body) {

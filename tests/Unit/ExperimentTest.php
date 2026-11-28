@@ -2,6 +2,7 @@
 
 use Forcada\Bandit\Experiment;
 use Forcada\Bandit\RewardType;
+use Forcada\Bandit\Snapshot;
 
 it('builds from a definition and defaults', function () {
     $experiment = Experiment::fromArray('hero', [
@@ -49,3 +50,16 @@ it('rejects invalid definitions', function (array $definition) {
 it('rejects invalid names', function () {
     Experiment::fromArray('home hero', ['variants' => ['a'], 'goal' => 'g']);
 })->throws(InvalidArgumentException::class);
+
+it('starts from an even split', function () {
+    $snapshot = Snapshot::even(Experiment::fromArray('hero', ['variants' => ['a', 'b', 'c'], 'control' => 'b', 'goal' => 'g']));
+
+    expect($snapshot->version)->toBe(0)
+        ->and($snapshot->control)->toBe('b')
+        ->and($snapshot->type)->toBe('weights')
+        ->and($snapshot->payload)->toBe(['*' => [
+            'a' => ['weight' => 0.333333, 'status' => 'active'],
+            'b' => ['weight' => 0.333333, 'status' => 'active'],
+            'c' => ['weight' => 0.333333, 'status' => 'active'],
+        ]]);
+});

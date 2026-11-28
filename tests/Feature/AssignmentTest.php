@@ -10,11 +10,16 @@ use Illuminate\Support\Facades\Exceptions;
 
 const GOOGLEBOT = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
 
-it('serves the control until the learner has run', function () {
-    $response = $this->visit('/variant', visitor: null);
+it('splits visitors evenly and counts them before the learner has run', function () {
+    $seen = [];
 
-    $response->assertOk()->assertSee('a');
-    expect($this->cookie($response))->toBeNull();
+    for ($i = 0; $i < 90; $i++) {
+        $response = $this->visit('/component', visitor: null);
+        $seen[substr($this->cookie($response), -1)] = true;
+    }
+
+    expect(array_keys($seen))->toEqualCanonicalizing(['a', 'b', 'c'])
+        ->and($this->stats('a')['impressions'] + $this->stats('b')['impressions'] + $this->stats('c')['impressions'])->toBe(90);
 });
 
 it('assigns a variant and remembers it in cookies', function () {

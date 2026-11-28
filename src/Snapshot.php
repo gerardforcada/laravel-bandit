@@ -24,6 +24,19 @@ final readonly class Snapshot
     ) {}
 
     /**
+     * The snapshot of an experiment the learner has not seen yet: every variant gets the
+     * same share, so results are collected from the first visitor.
+     */
+    public static function even(Experiment $experiment): self
+    {
+        $entry = ['weight' => round(1 / count($experiment->variants), 6), 'status' => VariantStatus::Active->value];
+
+        return new self($experiment->name, self::WEIGHTS, 0, $experiment->control, [
+            self::ALL => array_fill_keys($experiment->variants, $entry),
+        ]);
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      */
     public static function fromArray(array $data): self

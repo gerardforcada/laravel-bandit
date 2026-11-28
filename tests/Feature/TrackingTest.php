@@ -137,6 +137,7 @@ it('counts a binary reward as one whatever value is passed', function () {
 });
 
 it('learns from what was recorded', function () {
+    $this->reconfigure(['bandit.defaults.rules.min_impressions' => 50]);
     $this->weights(['a' => 1 / 3, 'b' => 1 / 3, 'c' => 1 / 3]);
     $converts = ['a' => 0.1, 'b' => 0.6, 'c' => 0.1];
     mt_srand(5);

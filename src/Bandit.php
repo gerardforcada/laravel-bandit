@@ -116,9 +116,9 @@ class Bandit
                 return;
             }
 
-            $snapshot = $this->snapshotStore()->get($experiment);
+            $snapshot = $this->snapshot($definition);
 
-            if ($snapshot !== null && $this->selectors()->for($snapshot)->serves($snapshot, $definition, $visitor->context(), $variant)) {
+            if ($this->selectors()->for($snapshot)->serves($snapshot, $definition, $visitor->context(), $variant)) {
                 $this->recordImpression($definition, $visitor, $visitorId, $variant);
             }
         });
@@ -232,14 +232,14 @@ class Bandit
         $public = [];
 
         foreach ($this->experiments()->all() as $experiment) {
-            $snapshot = $this->snapshotStore()->get($experiment->name);
+            $snapshot = $this->snapshot($experiment);
 
             $public[$experiment->name] = [
-                'enabled' => $this->enabled() && $experiment->enabled && $snapshot !== null,
+                'enabled' => $this->enabled() && $experiment->enabled,
                 'control' => $experiment->control,
-                'type' => $snapshot?->type,
-                'version' => $snapshot?->version,
-                'payload' => $snapshot?->payload,
+                'type' => $snapshot->type,
+                'version' => $snapshot->version,
+                'payload' => $snapshot->payload,
             ];
         }
 
@@ -285,12 +285,7 @@ class Bandit
             return $experiment->control;
         }
 
-        $snapshot = $this->snapshotStore()->get($experiment->name);
-
-        if ($snapshot === null) {
-            return $experiment->control;
-        }
-
+        $snapshot = $this->snapshot($experiment);
         $selector = $this->selectors()->for($snapshot);
         $context = $visitor->context();
         $held = $visitor->assignment($experiment->name);
@@ -361,6 +356,14 @@ class Bandit
 
             return null;
         }
+    }
+
+    /**
+     * What the learner last stored for the experiment, or an even split before its first run.
+     */
+    private function snapshot(Experiment $experiment): Snapshot
+    {
+        return $this->snapshotStore()->get($experiment->name) ?? Snapshot::even($experiment);
     }
 
     private function experiment(string $name): Experiment
