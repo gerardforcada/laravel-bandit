@@ -7,14 +7,51 @@ use Forcada\Bandit\Snapshot;
 use Forcada\Bandit\Stats\BufferedStatsStore;
 use Forcada\Bandit\Trainer;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Support\Sleep;
+use Throwable;
 
 final class LearnCommand extends Command
 {
-    protected $signature = 'bandit:learn {experiment? : Only learn this experiment}';
+    protected $signature = 'bandit:learn
+        {experiment? : Only learn this experiment}
+        {--every= : Keep running and learn again every this many seconds}';
 
     protected $description = 'Recompute the traffic share of every variant from the results so far';
 
-    public function handle(Trainer $trainer, StatsStore $stats): int
+    private bool $running = true;
+
+    public function handle(Trainer $trainer, StatsStore $stats, ExceptionHandler $exceptions): int
+    {
+        if ($this->option('every') === null) {
+            $this->learn($trainer, $stats);
+
+            return self::SUCCESS;
+        }
+
+        $seconds = max((int) $this->option('every'), 1);
+
+        if (extension_loaded('pcntl')) {
+            $this->trap([SIGTERM, SIGINT], function (): void {
+                $this->running = false;
+            });
+        }
+
+        // A long-lived process outlives database hiccups: report and try again next time.
+        while ($this->running) {
+            try {
+                $this->learn($trainer, $stats);
+            } catch (Throwable $exception) {
+                $exceptions->report($exception);
+            }
+
+            Sleep::for($seconds)->seconds();
+        }
+
+        return self::SUCCESS;
+    }
+
+    private function learn(Trainer $trainer, StatsStore $stats): void
     {
         if ($stats instanceof BufferedStatsStore) {
             $stats->flush();
@@ -23,8 +60,6 @@ final class LearnCommand extends Command
         foreach ($trainer->run($this->argument('experiment')) as $snapshot) {
             $this->line($snapshot->experiment.': '.$this->describe($snapshot));
         }
-
-        return self::SUCCESS;
     }
 
     private function describe(Snapshot $snapshot): string

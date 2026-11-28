@@ -4,6 +4,8 @@ use Forcada\Bandit\Contracts\SnapshotStore;
 use Forcada\Bandit\Contracts\StatsStore;
 use Forcada\Bandit\Facades\Bandit;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Sleep;
 
 it('learns every experiment', function () {
     Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'purchase', 'rules' => ['winner_above' => 0.95]]);
@@ -100,4 +102,45 @@ it('leaves the scheduler alone when asked to', function () {
     expect($events)->toBeEmpty();
 
     $this->artisan('bandit:learn')->assertSuccessful();
+});
+
+it('keeps learning on its own when asked to', function () {
+    Sleep::fake();
+    $rounds = 0;
+    Sleep::whenFakingSleep(function () use (&$rounds) {
+        if (++$rounds === 3) {
+            throw new RuntimeException('enough');
+        }
+    });
+
+    try {
+        $this->artisan('bandit:learn', ['--every' => 45])->run();
+    } catch (RuntimeException $exception) {
+        expect($exception->getMessage())->toBe('enough');
+    }
+
+    Sleep::assertSleptTimes(3);
+    Sleep::assertSequence([Sleep::for(45)->seconds(), Sleep::for(45)->seconds(), Sleep::for(45)->seconds()]);
+
+    expect($this->app->make(SnapshotStore::class)->get('hero'))->not->toBeNull();
+});
+
+it('survives a failing round when it keeps running', function () {
+    Exceptions::fake();
+    Sleep::fake();
+    Bandit::define('broken', ['variants' => ['x', 'y'], 'goal' => 'g', 'policy' => 'nope']);
+    $rounds = 0;
+    Sleep::whenFakingSleep(function () use (&$rounds) {
+        if (++$rounds === 2) {
+            throw new RuntimeException('enough');
+        }
+    });
+
+    try {
+        $this->artisan('bandit:learn', ['--every' => 1])->run();
+    } catch (RuntimeException) {
+    }
+
+    Exceptions::assertReported(InvalidArgumentException::class);
+    expect($rounds)->toBe(2);
 });
