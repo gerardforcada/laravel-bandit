@@ -22,7 +22,7 @@ php artisan vendor:publish --tag=bandit-config
 ```
 
 `bandit:learn` has to run regularly; see [Running the learner](#running-the-learner).
-Until its first run every experiment renders its control.
+Until its first run visitors are split evenly between the variants, and counted.
 
 ## Defining an experiment
 
@@ -53,7 +53,7 @@ In `config/bandit.php`:
 | `policy` | `thompson`, `epsilon_greedy` or `ucb1`. | `thompson` |
 | `options` | Policy options: `draws` (Thompson), `epsilon` (epsilon-greedy). | `[]` |
 | `attribution_window` | Seconds after an impression during which a reward counts for it. | `86400` |
-| `rules.min_impressions` | Impressions a variant needs before the rules judge it. | `100` |
+| `rules.min_impressions` | Impressions a variant needs before the rules judge it. Until then it gets at most an even share of the traffic. | `100` |
 | `rules.retire_below` | Stop serving a variant whose probability of being the best is below this. | off |
 | `rules.winner_above` | Serve one variant only once its probability of being the best reaches this. | off |
 | `decay.half_life` | Seconds after which past results count half. | off |
@@ -153,10 +153,19 @@ attribution window is rewarded, once.
   variants and the rest goes to the best so far.
 - **`ucb1`**: all traffic goes to the variant with the highest upper confidence bound.
 
-The rules and decay settings are optional. Without them traffic keeps following the
-results. `retire_below` and `winner_above` are evaluated again on every run, so a retired
-variant comes back when a new variant or decayed results change the picture. With
-`decay`, old results fade and a variant that stops performing loses its share.
+A variant with fewer than `rules.min_impressions` impressions gets at most an even share,
+whatever the policy says. A policy is optimistic about a variant it knows nothing about,
+and would otherwise send a new one most of the traffic before there is any evidence for it.
+
+The other rules and the decay settings are optional. Without them traffic keeps following
+the results. `retire_below` and `winner_above` are evaluated again on every run:
+
+- A variant retired because a winner was declared comes back when the winner no longer
+  qualifies, for example when a new variant joins the experiment.
+- A variant retired by `retire_below` gets no traffic, so its results stay as they are
+  and it stays retired. It only comes back when `decay` lets old results fade.
+
+With `decay`, a variant that stops performing loses its share.
 
 ### Running the learner
 
@@ -167,7 +176,9 @@ picks them up within `cache.ttl` seconds. Run it about once a minute, in one of 
   every minute and on one server. The application's scheduler has to be running.
 - **Your own runner**: set `BANDIT_LEARN_SCHEDULE=false` and run the command from
   wherever the application's commands run, such as a cron job, a Kubernetes CronJob or a
-  worker container. It needs the same database as the web servers and nothing else from them.
+  worker container. It needs the same database as the web servers and nothing else from
+  them. Where the runner keeps one process alive, `bandit:learn --every=60` learns again
+  every 60 seconds until it is stopped.
 
 ```bash
 php artisan bandit:learn            # all experiments
@@ -202,17 +213,18 @@ Everything is kept in the database and in Laravel cache stores, each configurabl
 
 | Setting | Holds | Requirement |
 |---|---|---|
-| `stats.driver` | Impressions and rewards. `database` writes each event; `buffered` counts in a cache store and writes in batches. | The buffer store (`BANDIT_BUFFER_STORE`) needs atomic increments. |
+| `stats.driver` | Impressions and rewards. `database` writes each event; `buffered` counts in a cache store (`BANDIT_BUFFER_STORE`) and writes in batches. The default, `auto`, buffers when that store counts in memory (`redis`, `memcached`, `apc`, `octane`) and writes each event otherwise. | The buffer store needs atomic increments. |
 | `trials.store` | Which visitors already counted an impression or reward. | Shared by every server. |
 | `cache.store` | Snapshots and database experiment definitions, for `cache.ttl` seconds. | May be local to each server. |
 
 With several servers, `trials.store` must be a shared store such as `database`, `redis`
 or `memcached`. Per-server stores such as `apc` or `octane` fit `cache.store`.
 
-The stats buffer works with either kind, chosen with `BANDIT_BUFFER_FLUSH`:
+The stats buffer works with either kind. `BANDIT_BUFFER_FLUSH` says who writes the
+counters to the database, and by default follows the store:
 
-- `request`, the default, for a per-server store: each server writes what it counted as
-  its requests finish.
+- `request`, for a per-server store: each server writes what it counted as its requests
+  finish.
 - `command`, for a shared store: `bandit:learn` writes the counters before it learns, and
   `bandit:flush` does so on its own. Counters wait up to an hour to be written.
 
@@ -231,16 +243,21 @@ What a request costs depends on what there is to count:
 | Reward | Reading and closing the trial in `trials.store`, and counting the reward. |
 | `/bandit/snapshots` | Cacheable by browsers and proxies for `snapshots.max_age` seconds. |
 
-For a busy site:
+The defaults follow the application's cache store. When that is Redis or Memcached,
+events are buffered there, trials are kept there, and nothing is written to the database
+per event. With the `database` or `file` cache store each event is a database write,
+which suits small and medium traffic only.
+
+Two settings are worth adding on a busy site:
 
 ```dotenv
-BANDIT_STATS_DRIVER=buffered     # no database write per event
-BANDIT_BUFFER_STORE=redis
-BANDIT_BUFFER_FLUSH=command
-BANDIT_TRIALS_STORE=redis        # the database cache store does not keep up
 BANDIT_CACHE_STORE=apc           # or octane: snapshots stay on the server
 BANDIT_IMPRESSIONS=client        # when pages are served from a cache
 ```
+
+The events endpoint has no rate limit of its own, because a limit per address drops the
+events of visitors who share one. Limit it at the edge, or add a middleware under
+`routes.middleware`.
 
 When a snapshot's cache expires, one request reloads it while the others keep using the
 previous one, and the previous one keeps being served if the database cannot be reached.
