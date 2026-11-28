@@ -1,0 +1,57 @@
+<?php
+
+use Forcada\Bandit\BanditServiceProvider;
+use Forcada\Bandit\Facades\Bandit;
+
+it('fills in settings a published config file does not have', function () {
+    config(['bandit' => [
+        'cookie' => ['name' => 'experiments'],
+        'stats' => ['driver' => 'buffered', 'buffer' => ['interval' => 5]],
+        'routes' => ['middleware' => []],
+        'defaults' => ['rules' => ['winner_above' => 0.9]],
+        'experiments' => ['definitions' => ['plan' => ['variants' => ['x', 'y'], 'goal' => 'purchase']]],
+    ]]);
+
+    (new BanditServiceProvider($this->app))->register();
+
+    expect(config('bandit.cookie.name'))->toBe('experiments')
+        ->and(config('bandit.cookie.trials'))->toBe('bandit_seen')
+        ->and(config('bandit.cookie.visitor'))->toBe('bandit_vid')
+        ->and(config('bandit.stats.driver'))->toBe('buffered')
+        ->and(config('bandit.stats.buffer.interval'))->toBe(5)
+        ->and(config('bandit.stats.buffer.flush'))->toBe('request')
+        ->and(config('bandit.routes.middleware'))->toBe([])
+        ->and(config('bandit.routes.prefix'))->toBe('bandit')
+        ->and(config('bandit.defaults.rules.winner_above'))->toBe(0.9)
+        ->and(config('bandit.defaults.rules.min_impressions'))->toBe(100)
+        ->and(config('bandit.experiments.driver'))->toBe('config')
+        ->and(array_keys(config('bandit.experiments.definitions')))->toBe(['plan'])
+        ->and(config('bandit.enabled'))->toBeTrue()
+        ->and(array_keys(config('bandit.policies')))->toBe(['thompson', 'epsilon_greedy', 'ucb1']);
+});
+
+it('keeps the application values over the defaults', function () {
+    $merged = BanditServiceProvider::fillIn(
+        ['enabled' => true, 'list' => ['a', 'b'], 'map' => ['x' => 1, 'y' => ['z' => 2, 'w' => 3]], 'empty' => []],
+        ['enabled' => false, 'list' => ['c'], 'map' => ['y' => ['z' => 9], 'new' => 5], 'empty' => ['k' => 'v'], 'extra' => 1],
+    );
+
+    expect($merged)->toBe([
+        'enabled' => false,
+        'list' => ['c'],
+        'map' => ['x' => 1, 'y' => ['z' => 9, 'w' => 3], 'new' => 5],
+        'empty' => ['k' => 'v'],
+        'extra' => 1,
+    ]);
+});
+
+it('runs with a config file that only defines experiments', function () {
+    $this->weights(['a' => 0, 'b' => 1, 'c' => 0]);
+    config(['bandit' => ['experiments' => ['definitions' => config('bandit.experiments.definitions')], 'cache' => ['ttl' => 0]]]);
+    (new BanditServiceProvider($this->app))->register();
+    Bandit::clearResolvedInstances();
+
+    $this->visit('/component')->assertSee('BBB');
+
+    expect($this->stats('b')['impressions'])->toBe(1);
+});

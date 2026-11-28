@@ -28,6 +28,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Foundation\CachesConfiguration;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Blade;
@@ -56,7 +57,7 @@ final class BanditServiceProvider extends ServiceProvider
 
     public function register(): void
     {
-        $this->mergeConfigFrom(__DIR__.'/../config/bandit.php', 'bandit');
+        $this->mergeConfig();
 
         $this->app->singleton(Bandit::class, fn (Application $app) => new Bandit($app, $app['config']['bandit']));
 
@@ -112,6 +113,42 @@ final class BanditServiceProvider extends ServiceProvider
             $this->commands([LearnCommand::class, FlushCommand::class]);
             $this->bootSchedule();
         }
+    }
+
+    /**
+     * Fill in whatever the application's config file leaves out, at any depth, so a file
+     * published by an earlier version keeps working when new settings appear.
+     */
+    private function mergeConfig(): void
+    {
+        if ($this->app instanceof CachesConfiguration && $this->app->configurationIsCached()) {
+            return;
+        }
+
+        $config = $this->app->make('config');
+
+        $config->set('bandit', self::fillIn(require __DIR__.'/../config/bandit.php', $config->get('bandit', [])));
+    }
+
+    /**
+     * The application's values over the defaults. Settings are merged key by key; lists
+     * and empty arrays are taken whole, so a list can be shortened or emptied.
+     *
+     * @param  array<array-key, mixed>  $defaults
+     * @param  array<array-key, mixed>  $values
+     * @return array<array-key, mixed>
+     */
+    public static function fillIn(array $defaults, array $values): array
+    {
+        foreach ($values as $key => $value) {
+            $default = $defaults[$key] ?? null;
+
+            $defaults[$key] = is_array($value) && is_array($default) && $default !== [] && ! array_is_list($default)
+                ? self::fillIn($default, $value)
+                : $value;
+        }
+
+        return $defaults;
     }
 
     private function registerExperiments(): void
