@@ -38,6 +38,9 @@ class Bandit
      */
     private WeakMap $visitors;
 
+    /** @var (Closure(Request): array<string, mixed>)|null */
+    private ?Closure $attributeResolver = null;
+
     /**
      * @param  array<string, mixed>  $config
      */
@@ -237,6 +240,7 @@ class Bandit
             $public[$experiment->name] = [
                 'enabled' => $this->enabled() && $experiment->enabled,
                 'control' => $experiment->control,
+                'segments' => (object) $experiment->segments,
                 'type' => $snapshot->type,
                 'version' => $snapshot->version,
                 'payload' => $snapshot->payload,
@@ -266,6 +270,27 @@ class Bandit
     public function extend(string $driver, Closure $creator): void
     {
         $this->container->make(ExperimentManager::class)->extend($driver, $creator);
+    }
+
+    /**
+     * Say how to tell what is known about the visitor behind a request, for experiments
+     * with segments. Takes the place of the resolver class named in the config file.
+     *
+     * @param  (Closure(Request): array<string, mixed>)|null  $resolver
+     */
+    public function resolveAttributesUsing(?Closure $resolver): void
+    {
+        $this->attributeResolver = $resolver;
+    }
+
+    /**
+     * What is known about the current visitor, as experiments with segments see it.
+     *
+     * @return array<string, mixed>
+     */
+    public function attributes(): array
+    {
+        return $this->visitor()->attributes();
     }
 
     public function enabled(): bool
@@ -382,8 +407,23 @@ class Bandit
             $request,
             $application->make(QueueingFactory::class),
             $this->config['bots']['exclude'] ? $this->container->make(BotDetector::class) : null,
+            fn (Request $request) => $this->resolveAttributes($request),
             $this->config['cookie'],
         );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function resolveAttributes(Request $request): array
+    {
+        if ($this->attributeResolver !== null) {
+            return ($this->attributeResolver)($request);
+        }
+
+        $resolver = $this->config['attributes']['resolver'];
+
+        return $resolver === null ? [] : $this->container->make($resolver)->attributes($request);
     }
 
     private function experiments(): ExperimentRepository

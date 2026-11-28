@@ -1,6 +1,6 @@
 import { type CookieOptions, decodeAssignments, decodeTrials, defaultCookie, encodeAssignments, readCookie, writeCookie } from './cookie.js';
 import { resolve } from './selector.js';
-import type { Snapshot } from './types.js';
+import type { Attributes, Snapshot } from './types.js';
 
 const VISITOR = /^[A-Za-z0-9-]{8,64}$/;
 
@@ -13,6 +13,8 @@ export interface BanditOptions {
     endpoint?: string;
     /** Where the snapshots are, when the application publishes them somewhere else, such as a CDN. */
     snapshotsUrl?: string;
+    /** What is known about the visitor, for experiments with segments. The same the application resolves. */
+    attributes?: Attributes;
     /** Variants the application already chose for this visitor, e.g. shared as page props. */
     assignments?: Record<string, string>;
     /** Snapshots the application inlined in the page, to skip fetching them. */
@@ -30,6 +32,7 @@ export interface BanditOptions {
 export class Bandit {
     private readonly endpoint: string;
     private readonly snapshotsUrl: string;
+    private readonly attributes: Attributes;
     private readonly assignments: Record<string, string>;
     private readonly cookie: CookieOptions;
     private readonly random: () => number;
@@ -43,6 +46,7 @@ export class Bandit {
     constructor(options: BanditOptions = {}) {
         this.endpoint = (options.endpoint ?? '/bandit').replace(/\/+$/, '');
         this.snapshotsUrl = options.snapshotsUrl ?? `${this.endpoint}/snapshots`;
+        this.attributes = { ...options.attributes };
         this.assignments = { ...options.assignments };
         this.snapshots = options.snapshots ?? null;
         this.cookie = { ...defaultCookie, ...options.cookie };
@@ -156,7 +160,7 @@ export class Bandit {
     private choose(experiment: string): string | null {
         const snapshot = this.snapshots?.[experiment];
         const held = decodeAssignments(readCookie(this.cookie.name));
-        const resolved = resolve(snapshot, held[experiment], this.random);
+        const resolved = resolve(snapshot, held[experiment], this.random, this.attributes);
 
         if (resolved === null) {
             return snapshot ? snapshot.control : (held[experiment] ?? null);

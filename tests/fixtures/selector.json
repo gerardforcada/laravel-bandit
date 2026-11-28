@@ -58,5 +58,29 @@
         "control": "b",
         "payload": {"mobile": {"a": {"weight": 1, "status": "active"}}},
         "picks": [[0.5, "b"]]
+    },
+    {
+        "name": "uses the weights of the visitor's segment",
+        "control": "a",
+        "segments": {"device": ["mobile", "desktop"]},
+        "attributes": {"device": "mobile"},
+        "payload": {"*": {"a": {"weight": 1, "status": "active"}, "b": {"weight": 0, "status": "active"}}, "mobile": {"a": {"weight": 0, "status": "active"}, "b": {"weight": 1, "status": "active"}}},
+        "picks": [[0.5, "b"]]
+    },
+    {
+        "name": "uses everyone's weights for a segment without its own",
+        "control": "a",
+        "segments": {"device": ["mobile", "desktop"]},
+        "attributes": {"device": "desktop"},
+        "payload": {"*": {"a": {"weight": 1, "status": "active"}, "b": {"weight": 0, "status": "active"}}, "mobile": {"a": {"weight": 0, "status": "active"}, "b": {"weight": 1, "status": "active"}}},
+        "picks": [[0.5, "a"]]
+    },
+    {
+        "name": "uses everyone's weights for a visitor nothing is known about",
+        "control": "a",
+        "segments": {"device": ["mobile", "desktop"]},
+        "attributes": {},
+        "payload": {"*": {"a": {"weight": 1, "status": "active"}, "b": {"weight": 0, "status": "active"}}, "mobile": {"a": {"weight": 0, "status": "active"}, "b": {"weight": 1, "status": "active"}}},
+        "picks": [[0.5, "a"]]
     }
 ]

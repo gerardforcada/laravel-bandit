@@ -12,6 +12,8 @@ use Forcada\Bandit\VariantStatus;
 
 /**
  * Builds a "weights" snapshot from an allocator, applying the experiment's promotion rules.
+ * An experiment with segments gets weights for everyone together, used wherever a segment
+ * has none of its own, and weights for each segment that has enough results.
  * Statuses are recomputed from the current results on every run. A variant retired
  * because a winner was declared comes back when the winner no longer qualifies, as when
  * a new variant joins. A variant retired by the floor gets no traffic, so its results
@@ -26,20 +28,52 @@ final class WeightsLearner implements Learner
 
     public function learn(Experiment $experiment, array $stats, int $version): Snapshot
     {
-        $stats[Snapshot::ALL] ??= [];
-        $payload = [];
+        $payload = [Snapshot::ALL => $this->segment($experiment, $this->arms($experiment, $this->pooled($stats)))];
 
-        foreach ($stats as $segment => $results) {
-            $arms = [];
+        foreach ($experiment->segments === [] ? [] : $experiment->segmentKeys() as $segment) {
+            $arms = $this->arms($experiment, $stats[$segment] ?? []);
 
-            foreach ($experiment->variants as $variant) {
-                $arms[$variant] = $results[$variant] ?? new ArmStats;
+            // A segment in which no variant has been seen enough follows everyone's weights.
+            if (max(array_map(fn (ArmStats $arm) => $arm->impressions, $arms)) >= $experiment->minImpressions) {
+                $payload[$segment] = $this->segment($experiment, $arms);
             }
-
-            $payload[$segment] = $this->segment($experiment, $arms);
         }
 
         return new Snapshot($experiment->name, Snapshot::WEIGHTS, $version, $experiment->control, $payload);
+    }
+
+    /**
+     * The results of every segment added up, whatever the experiment declares today.
+     *
+     * @param  array<string, array<string, ArmStats>>  $stats
+     * @return array<string, ArmStats>
+     */
+    private function pooled(array $stats): array
+    {
+        $pooled = [];
+
+        foreach ($stats as $arms) {
+            foreach ($arms as $variant => $arm) {
+                $pooled[$variant] = ($pooled[$variant] ?? new ArmStats)->plus($arm);
+            }
+        }
+
+        return $pooled;
+    }
+
+    /**
+     * @param  array<string, ArmStats>  $results
+     * @return array<string, ArmStats> one entry per variant of the experiment, in its order
+     */
+    private function arms(Experiment $experiment, array $results): array
+    {
+        $arms = [];
+
+        foreach ($experiment->variants as $variant) {
+            $arms[$variant] = $results[$variant] ?? new ArmStats;
+        }
+
+        return $arms;
     }
 
     /**

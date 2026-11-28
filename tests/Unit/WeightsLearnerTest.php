@@ -130,17 +130,66 @@ it('never retires the leading variant', function () {
         ->and(array_sum(array_column($entries, 'weight')))->toEqualWithDelta(1.0, 1e-9);
 });
 
-it('learns each segment on its own', function () {
+it('learns each segment on its own, and everyone together', function () {
     $learner = new WeightsLearner(new ThompsonSampling(probability()), probability());
+    $segmented = experiment(['segments' => ['device' => ['mobile', 'desktop']]]);
 
-    $payload = $learner->learn(experiment(), [
+    $payload = $learner->learn($segmented, [
         'mobile' => ['a' => binary(3000, 300), 'b' => binary(3000, 100), 'c' => binary(3000, 100)],
         'desktop' => ['a' => binary(3000, 100), 'b' => binary(3000, 300), 'c' => binary(3000, 100)],
     ], 1)->payload;
 
-    expect(array_keys($payload))->toEqualCanonicalizing(['*', 'mobile', 'desktop'])
+    // Nobody was seen on any other device, so "other" follows everyone's weights.
+    expect(array_keys($payload))->toBe(['*', 'mobile', 'desktop'])
         ->and($payload['mobile']['a']['weight'])->toBeGreaterThan(0.99)
-        ->and($payload['desktop']['b']['weight'])->toBeGreaterThan(0.99);
+        ->and($payload['desktop']['b']['weight'])->toBeGreaterThan(0.99)
+        // Together a and b are level, 400 in 6,000 each, and c is behind.
+        ->and($payload['*']['a']['weight'])->toEqualWithDelta(0.5, 0.05)
+        ->and($payload['*']['b']['weight'])->toEqualWithDelta(0.5, 0.05)
+        ->and($payload['*']['c']['weight'])->toBeLessThan(0.01);
+});
+
+it('gives a segment weights of its own from the first variant seen enough there', function () {
+    $learner = new WeightsLearner(new ThompsonSampling(probability()), probability());
+    $segmented = experiment(['segments' => ['device' => ['mobile', 'desktop']], 'rules' => ['min_impressions' => 100]]);
+
+    $payload = $learner->learn($segmented, [
+        'mobile' => ['a' => binary(99, 30), 'b' => binary(99, 1), 'c' => binary(99, 1)],
+        'desktop' => ['a' => binary(100, 30), 'b' => binary(40, 1), 'c' => binary(40, 1)],
+    ], 1)->payload;
+
+    expect(array_keys($payload))->toBe(['*', 'desktop'])
+        // b and c are short of impressions on desktop: an even share each at most.
+        ->and($payload['desktop']['a']['weight'])->toBeGreaterThan(0.9)
+        ->and($payload['desktop']['b']['weight'])->toBeLessThanOrEqual(1 / 3);
+});
+
+it('applies the rules to each segment on its own', function () {
+    $learner = new WeightsLearner(new ThompsonSampling(probability()), probability());
+    $segmented = experiment(['segments' => ['device' => ['mobile', 'desktop']], 'rules' => ['winner_above' => 0.95, 'retire_below' => 0.01]]);
+
+    $payload = $learner->learn($segmented, [
+        'mobile' => ['a' => binary(5000, 600), 'b' => binary(5000, 300), 'c' => binary(5000, 300)],
+        'desktop' => ['a' => binary(5000, 300), 'b' => binary(5000, 600), 'c' => binary(5000, 590)],
+    ], 1)->payload;
+
+    expect(array_column($payload['mobile'], 'status'))->toBe(['winner', 'retired', 'retired'])
+        ->and(array_column($payload['desktop'], 'status'))->toBe(['retired', 'active', 'active'])
+        ->and(array_column($payload['*'], 'status'))->toBe(['active', 'active', 'active']);
+});
+
+it('counts results recorded under segments it no longer declares towards everyone', function () {
+    $learner = new WeightsLearner(new ThompsonSampling(probability()), probability());
+
+    $payload = $learner->learn(experiment(), [
+        '*' => ['a' => binary(1000, 50), 'b' => binary(1000, 50), 'c' => binary(1000, 50)],
+        'mobile' => ['b' => binary(4000, 800)],
+        'tablet|es' => ['b' => binary(4000, 800), 'gone' => binary(9000, 9000)],
+    ], 1)->payload;
+
+    expect(array_keys($payload))->toBe(['*'])
+        ->and(array_keys($payload['*']))->toBe(['a', 'b', 'c'])
+        ->and($payload['*']['b']['weight'])->toBeGreaterThan(0.99);
 });
 
 it('holds a variant without data to an even share', function () {

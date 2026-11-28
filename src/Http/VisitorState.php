@@ -2,6 +2,7 @@
 
 namespace Forcada\Bandit\Http;
 
+use Closure;
 use Forcada\Bandit\Clock;
 use Forcada\Bandit\Context;
 use Forcada\Bandit\Contracts\BotDetector;
@@ -21,6 +22,9 @@ final class VisitorState
 
     private ?bool $bot = null;
 
+    /** @var array<string, mixed>|null */
+    private ?array $attributes = null;
+
     /** @var array<string, string> */
     private array $assignments;
 
@@ -33,12 +37,14 @@ final class VisitorState
     private bool $personal = false;
 
     /**
+     * @param  Closure(Request): array<string, mixed>  $resolveAttributes
      * @param  array{name: string, visitor: string, trials: string, lifetime: int, path: string, domain: ?string, secure: ?bool, same_site: ?string}  $cookie
      */
     public function __construct(
         private readonly Request $request,
         private readonly QueueingFactory $cookies,
         private readonly ?BotDetector $detector,
+        private readonly Closure $resolveAttributes,
         private readonly array $cookie,
     ) {
         $this->assignments = AssignmentCookie::decode($this->read($cookie['name']));
@@ -50,7 +56,17 @@ final class VisitorState
      */
     public function context(): Context
     {
-        return new Context($this->visitorId ?? $this->knownVisitorId(), $this->isBot());
+        return new Context($this->visitorId ?? $this->knownVisitorId(), $this->isBot(), $this->attributes());
+    }
+
+    /**
+     * What the application says it knows about the visitor, asked once per request.
+     *
+     * @return array<string, mixed>
+     */
+    public function attributes(): array
+    {
+        return $this->attributes ??= ($this->resolveAttributes)($this->request);
     }
 
     /**

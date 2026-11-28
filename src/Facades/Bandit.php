@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\Facade;
  * @method static array<string, array<string, mixed>> snapshots()
  * @method static void define(string $name, array<string, mixed> $definition)
  * @method static void extend(string $driver, \Closure $creator)
+ * @method static void resolveAttributesUsing(?\Closure $resolver)
+ * @method static array<string, mixed> attributes()
  * @method static bool enabled()
  *
  * @see \Forcada\Bandit\Bandit

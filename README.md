@@ -58,6 +58,7 @@ In `config/bandit.php`:
 | `rules.winner_above` | Serve one variant only once its probability of being the best reaches this. | off |
 | `decay.half_life` | Seconds after which past results count half. | off |
 | `decay.window` | Seconds of past results taken into account. | all |
+| `segments` | Visitor attributes that split the results; see [Segments](#segments). | none |
 
 Names start with a letter and contain letters, digits, `-` and `_`. The `defaults` section
 of the config file sets these values for every experiment.
@@ -84,6 +85,47 @@ Experiment::create([
 
 `definition` takes the same keys as a config entry. Changes reach each server within
 `cache.ttl` seconds.
+
+## Segments
+
+An experiment can learn a different answer for different kinds of visitor. Declare the
+attributes that tell them apart, each with the values it distinguishes:
+
+```php
+'home-hero' => [
+    'variants' => ['original', 'short', 'video'],
+    'goal' => 'signup',
+    'segments' => [
+        'device' => ['mobile', 'desktop'],
+        'country' => ['es', 'fr', 'de'],
+    ],
+],
+```
+
+Then say how to read those attributes from a request, in a service provider:
+
+```php
+Bandit::resolveAttributesUsing(fn (Request $request) => [
+    'device' => $request->header('Sec-CH-UA-Mobile') === '?1' ? 'mobile' : 'desktop',
+    'country' => strtolower((string) $request->header('CF-IPCountry')),
+]);
+```
+
+or name a class implementing `Contracts\AttributeResolver` under `attributes.resolver`
+in the config file. The resolver also runs on the requests browsers send to report
+events, so it should rely on what every request carries: headers, cookies, the user.
+
+Every combination of values is a segment, such as `mobile|es`. A value that is missing,
+not text or not declared counts as `other`, so the example above has 3 × 4 = 12 segments.
+An experiment can declare up to 500.
+
+Each segment keeps its own results, and gets its own weights and its own outcome of the
+rules once one of its variants has `rules.min_impressions` impressions there. Until then,
+and for visitors nothing is known about, the weights of everyone together are used. A
+variant can be the winner for one segment and retired in another.
+
+Names and values start with a letter and contain letters, digits, `-` and `_`; a value
+cannot be `other`.
 
 ## Rendering variants
 
@@ -280,6 +322,13 @@ bandit.reward('signup');
 
 The client reads the snapshots the application publishes at `/bandit/snapshots`, chooses
 exactly as the application would, keeps the same cookies, and reports to `/bandit/events`.
+
+For experiments with segments, give the client the same attributes the application
+resolves; `Bandit::attributes()` returns them for the current visitor:
+
+```js
+new Bandit({ attributes: { device: 'mobile', country: 'es' } });
+```
 
 When the application already chose, pass its assignments and nothing is fetched. With
 Inertia:

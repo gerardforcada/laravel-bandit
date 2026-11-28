@@ -8,10 +8,15 @@ export interface WeightEntry {
 /** segment => variant => entry */
 export type WeightsPayload = Record<string, Record<string, WeightEntry>>;
 
+/** What is known about a visitor: attribute => value, for example { device: 'mobile' }. */
+export type Attributes = Record<string, unknown>;
+
 /** One experiment as the application publishes it. */
 export interface Snapshot {
     enabled: boolean;
     control: string;
+    /** Visitor attributes that split the results, each with the values it is told apart by. */
+    segments?: Record<string, string[]>;
     type: string | null;
     version: number | null;
     payload: unknown;
@@ -20,7 +25,7 @@ export interface Snapshot {
 /** The request-path half of a policy: chooses a variant from a snapshot. */
 export interface Selector {
     /** @param random Uniform number in [0, 1). */
-    select(snapshot: Snapshot, random: number): string;
+    select(snapshot: Snapshot, random: number, attributes?: Attributes): string;
     /** Whether a variant the visitor already holds may still be served. */
-    serves(snapshot: Snapshot, variant: string): boolean;
+    serves(snapshot: Snapshot, variant: string, attributes?: Attributes): boolean;
 }

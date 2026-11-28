@@ -111,6 +111,27 @@ describe('choosing a variant', () => {
         expect(await offline.variant('plan')).toBeNull();
     });
 
+    it('chooses by the weights of the visitor\'s segment', async () => {
+        const segmented = {
+            ...weights({ a: 1, b: 0 }),
+            segments: { device: ['mobile', 'desktop'] },
+            payload: {
+                '*': { a: { weight: 1, status: 'active' }, b: { weight: 0, status: 'active' } },
+                mobile: { a: { weight: 0, status: 'retired' }, b: { weight: 1, status: 'active' } },
+            },
+        };
+
+        expect(new Bandit({ snapshots: { hero: segmented }, attributes: { device: 'mobile' } }).peek('hero')).toBe('b');
+        clearCookies();
+        expect(new Bandit({ snapshots: { hero: segmented }, attributes: { device: 'desktop' } }).peek('hero')).toBe('a');
+        clearCookies();
+        expect(new Bandit({ snapshots: { hero: segmented } }).peek('hero')).toBe('a');
+
+        // Held a, which is retired for mobile visitors only.
+        document.cookie = 'bandit=hero.a; Path=/';
+        expect(new Bandit({ snapshots: { hero: segmented }, attributes: { device: 'mobile' } }).peek('hero')).toBe('b');
+    });
+
     it('gives the same answer every time it is asked', async () => {
         let calls = 0;
         const bandit = new Bandit({ snapshots: { hero: weights({ a: 0.5, b: 0.5 }) }, random: () => (calls++ === 0 ? 0.9 : 0.1) });

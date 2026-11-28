@@ -1,5 +1,6 @@
 <?php
 
+use Forcada\Bandit\Context;
 use Forcada\Bandit\Experiment;
 use Forcada\Bandit\RewardType;
 use Forcada\Bandit\Snapshot;
@@ -101,3 +102,102 @@ it('names the experiment in its error for an unknown one', function () {
 it('rejects an unknown reward type', function () {
     Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'reward' => 'stars']);
 })->throws(ValueError::class);
+
+it('has one segment for everyone unless it declares some', function () {
+    $experiment = Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g']);
+
+    expect($experiment->segments)->toBe([])
+        ->and($experiment->segment(['device' => 'mobile']))->toBe('*')
+        ->and($experiment->segmentKeys())->toBe(['*'])
+        ->and($experiment->attributesOf('*'))->toBeNull()
+        ->and((new Context(attributes: ['device' => 'mobile']))->segment($experiment))->toBe('*');
+});
+
+it('places a visitor in a segment by the declared attributes', function (array $attributes, string $segment) {
+    $experiment = Experiment::fromArray('hero', [
+        'variants' => ['a'],
+        'goal' => 'g',
+        'segments' => ['device' => ['mobile', 'desktop'], 'country' => ['es', 'fr']],
+    ]);
+
+    expect($experiment->segment($attributes))->toBe($segment)
+        ->and((new Context(attributes: $attributes))->segment($experiment))->toBe($segment);
+})->with([
+    'both declared' => [['device' => 'mobile', 'country' => 'fr'], 'mobile|fr'],
+    'in any order, with extras' => [['plan' => 'pro', 'country' => 'es', 'device' => 'desktop'], 'desktop|es'],
+    'a value that is not declared' => [['device' => 'tablet', 'country' => 'es'], 'other|es'],
+    'a missing attribute' => [['device' => 'mobile'], 'mobile|other'],
+    'nothing known' => [[], 'other|other'],
+    'a value that is not text' => [['device' => ['mobile'], 'country' => null], 'other|other'],
+    'the word other itself' => [['device' => 'other', 'country' => 'other'], 'other|other'],
+    'case matters' => [['device' => 'Mobile', 'country' => 'ES'], 'other|other'],
+]);
+
+$placements = json_decode(file_get_contents(__DIR__.'/../fixtures/segments.json'), true);
+
+it('places visitors like every other implementation', function (array $segments, array $attributes, string $segment) {
+    $experiment = Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'segments' => $segments]);
+
+    expect($experiment->segment($attributes))->toBe($segment);
+})->with($placements);
+
+it('lists every segment its declaration can produce', function () {
+    $experiment = Experiment::fromArray('hero', [
+        'variants' => ['a'],
+        'goal' => 'g',
+        'segments' => ['device' => ['mobile', 'desktop'], 'country' => ['es']],
+    ]);
+
+    expect($experiment->segmentKeys())->toBe(['mobile|es', 'mobile|other', 'desktop|es', 'desktop|other', 'other|es', 'other|other']);
+
+    $single = Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'segments' => ['device' => ['mobile']]]);
+
+    expect($single->segmentKeys())->toBe(['mobile', 'other']);
+});
+
+it('reads a segment back into its attribute values', function () {
+    $experiment = Experiment::fromArray('hero', [
+        'variants' => ['a'],
+        'goal' => 'g',
+        'segments' => ['device' => ['mobile', 'desktop'], 'country' => ['es']],
+    ]);
+
+    expect($experiment->attributesOf('mobile|es'))->toBe(['device' => 'mobile', 'country' => 'es'])
+        ->and($experiment->attributesOf('other|other'))->toBe(['device' => 'other', 'country' => 'other'])
+        ->and($experiment->attributesOf('mobile'))->toBeNull()
+        ->and($experiment->attributesOf('mobile|es|x'))->toBeNull()
+        ->and($experiment->attributesOf('tablet|es'))->toBeNull()
+        ->and($experiment->attributesOf('es|mobile'))->toBeNull()
+        ->and($experiment->attributesOf('*'))->toBeNull();
+});
+
+it('rejects invalid segment declarations', function (array $segments) {
+    Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'segments' => $segments]);
+})->throws(InvalidArgumentException::class)->with([
+    'a list instead of attributes' => [[['mobile', 'desktop']]],
+    'an attribute name with a space' => [['the device' => ['mobile']]],
+    'no values' => [['device' => []]],
+    'values that are not a list' => [['device' => 'mobile']],
+    'repeated values' => [['device' => ['mobile', 'mobile']]],
+    'a value with a separator' => [['device' => ['mobile|x']]],
+    'a value starting with a digit' => [['year' => ['2026']]],
+    'a value that is not text' => [['device' => [5]]],
+    'the reserved value' => [['device' => ['mobile', 'other']]],
+    'too many segments' => [['a' => ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'], 'b' => ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7'], 'c' => ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']]],
+    'too long a segment' => [['a' => [str_repeat('a', 60)], 'b' => [str_repeat('b', 60)]]],
+]);
+
+it('accepts as many segments and as long a segment as fit', function () {
+    // 499 values and "other" make 500 segments; 49 and 50 characters with a separator make 100.
+    $many = Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'segments' => ['n' => array_map(fn ($i) => "v{$i}", range(1, 499))]]);
+    $long = Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'segments' => ['a' => [str_repeat('a', 49)], 'b' => [str_repeat('b', 50)]]]);
+
+    expect($many->segmentKeys())->toHaveCount(500)
+        ->and(strlen($long->segmentKeys()[0]))->toBe(100);
+});
+
+it('keeps the declared values as a plain list', function () {
+    $experiment = Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'segments' => ['device' => [3 => 'mobile', 7 => 'desktop']]]);
+
+    expect($experiment->segments)->toBe(['device' => ['mobile', 'desktop']]);
+});

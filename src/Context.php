@@ -8,7 +8,7 @@ namespace Forcada\Bandit;
 final readonly class Context
 {
     /**
-     * @param  array<string, scalar|null>  $attributes
+     * @param  array<string, mixed>  $attributes
      */
     public function __construct(
         public ?string $visitorId = null,
@@ -21,6 +21,6 @@ final readonly class Context
      */
     public function segment(Experiment $experiment): string
     {
-        return Snapshot::ALL;
+        return $experiment->segment($this->attributes);
     }
 }

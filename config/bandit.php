@@ -71,6 +71,15 @@ return [
     ],
 
     /*
+    | What is known about a visitor, for experiments that declare segments: a class
+    | implementing Contracts\AttributeResolver. Bandit::resolveAttributesUsing() sets a
+    | closure instead.
+    */
+    'attributes' => [
+        'resolver' => null,
+    ],
+
+    /*
     | Policies by name. A class implements Contracts\Allocator or Contracts\Learner.
     */
     'policies' => [

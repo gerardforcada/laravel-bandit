@@ -16,6 +16,7 @@ it('publishes the snapshots', function () {
         'hero' => [
             'enabled' => true,
             'control' => 'a',
+            'segments' => [],
             'type' => 'weights',
             'version' => 1,
             'payload' => ['*' => [
@@ -28,6 +29,7 @@ it('publishes the snapshots', function () {
         'pricing' => [
             'enabled' => true,
             'control' => 'x',
+            'segments' => [],
             'type' => 'weights',
             'version' => 0,
             'payload' => ['*' => [

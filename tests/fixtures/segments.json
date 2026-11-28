@@ -1,0 +1,15 @@
+[
+    {"segments": {"device": ["mobile", "desktop"], "country": ["es", "fr"]}, "attributes": {"device": "mobile", "country": "fr"}, "segment": "mobile|fr"},
+    {"segments": {"device": ["mobile", "desktop"], "country": ["es", "fr"]}, "attributes": {"country": "es", "device": "desktop", "plan": "pro"}, "segment": "desktop|es"},
+    {"segments": {"device": ["mobile", "desktop"], "country": ["es", "fr"]}, "attributes": {"device": "tablet", "country": "es"}, "segment": "other|es"},
+    {"segments": {"device": ["mobile", "desktop"], "country": ["es", "fr"]}, "attributes": {"device": "mobile"}, "segment": "mobile|other"},
+    {"segments": {"device": ["mobile", "desktop"], "country": ["es", "fr"]}, "attributes": {}, "segment": "other|other"},
+    {"segments": {"device": ["mobile", "desktop"]}, "attributes": {"device": "Mobile"}, "segment": "other"},
+    {"segments": {"device": ["mobile", "desktop"]}, "attributes": {"device": "other"}, "segment": "other"},
+    {"segments": {"tier": ["t1", "t2"]}, "attributes": {"tier": 1}, "segment": "other"},
+    {"segments": {"tier": ["t1", "t2"]}, "attributes": {"tier": true}, "segment": "other"},
+    {"segments": {"tier": ["t1", "t2"]}, "attributes": {"tier": null}, "segment": "other"},
+    {"segments": {"tier": ["t1", "t2"]}, "attributes": {"tier": ["t1"]}, "segment": "other"},
+    {"segments": {"tier": ["t1", "t2"]}, "attributes": {"tier": "t2"}, "segment": "t2"},
+    {"segments": {}, "attributes": {"device": "mobile"}, "segment": "*"}
+]

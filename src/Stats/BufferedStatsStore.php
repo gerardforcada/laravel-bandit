@@ -5,7 +5,6 @@ namespace Forcada\Bandit\Stats;
 use Forcada\Bandit\Clock;
 use Forcada\Bandit\Contracts\ExperimentRepository;
 use Forcada\Bandit\Contracts\StatsStore;
-use Forcada\Bandit\Snapshot;
 use Forcada\Bandit\Support\Memory;
 use Illuminate\Contracts\Cache\Repository;
 
@@ -109,33 +108,50 @@ final class BufferedStatsStore implements StatsStore
 
     private function flushSlot(int $slot): void
     {
+        $counters = [];
+
         foreach ($this->experiments->all() as $experiment) {
-            foreach ($experiment->variants as $variant) {
-                $keys = [];
-
-                foreach (self::METRICS as $metric) {
-                    $keys[$metric] = $this->key($slot, $experiment->name, Snapshot::ALL, $variant, $metric);
+            foreach ($experiment->segmentKeys() as $segment) {
+                foreach ($experiment->variants as $variant) {
+                    foreach (self::METRICS as $metric) {
+                        $counters[$this->key($slot, $experiment->name, $segment, $variant, $metric)] = [$experiment->name, $segment, $variant, $metric];
+                    }
                 }
+            }
+        }
 
-                $values = $this->cache->many(array_values($keys));
-                $amounts = array_map(fn (string $key) => (int) ($values[$key] ?? 0), $keys);
+        if ($counters === []) {
+            return;
+        }
 
-                if (array_filter($amounts) === []) {
-                    continue;
+        $amounts = [];
+
+        foreach ($this->cache->many(array_keys($counters)) as $key => $value) {
+            if ((int) $value !== 0) {
+                [$experiment, $segment, $variant, $metric] = $counters[$key];
+                $amounts[$experiment][$segment][$variant][$metric] = (int) $value;
+            }
+        }
+
+        foreach ($amounts as $experiment => $segments) {
+            foreach ($segments as $segment => $variants) {
+                foreach ($variants as $variant => $counted) {
+                    $this->cache->deleteMultiple(array_map(
+                        fn (string $metric) => $this->key($slot, $experiment, $segment, $variant, $metric),
+                        array_keys($counted),
+                    ));
+
+                    $this->sink->record(
+                        $experiment,
+                        $segment,
+                        (string) $variant,
+                        $counted['impressions'] ?? 0,
+                        $counted['rewards'] ?? 0,
+                        ($counted['reward_sum'] ?? 0) / self::SCALE,
+                        ($counted['reward_squares'] ?? 0) / self::SCALE,
+                        $slot * $this->interval,
+                    );
                 }
-
-                $this->cache->deleteMultiple(array_values($keys));
-
-                $this->sink->record(
-                    $experiment->name,
-                    Snapshot::ALL,
-                    $variant,
-                    $amounts['impressions'],
-                    $amounts['rewards'],
-                    $amounts['reward_sum'] / self::SCALE,
-                    $amounts['reward_squares'] / self::SCALE,
-                    $slot * $this->interval,
-                );
             }
         }
     }

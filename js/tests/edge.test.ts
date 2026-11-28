@@ -38,6 +38,21 @@ describe('assign', () => {
         expect(assign(null, snapshots, { experiments: ['plan', 'nope'] }).value).toBe('plan.y');
     });
 
+    it('chooses by the weights of the visitor\'s segment', () => {
+        const segmented = {
+            ...weights({ a: 1, b: 0 }),
+            segments: { device: ['mobile'] },
+            payload: {
+                '*': { a: { weight: 1, status: 'active' }, b: { weight: 0, status: 'active' } },
+                mobile: { a: { weight: 0, status: 'active' }, b: { weight: 1, status: 'active' } },
+            },
+        };
+
+        expect(assign(null, { hero: segmented }, { attributes: { device: 'mobile' } }).value).toBe('hero.b');
+        expect(assign(null, { hero: segmented }, { attributes: { device: 'tv' } }).value).toBe('hero.a');
+        expect(assign(null, { hero: segmented }).value).toBe('hero.a');
+    });
+
     it('leaves a switched off experiment alone', () => {
         expect(assign('paused.q', snapshots, { experiments: ['paused'] })).toMatchObject({ value: 'paused.q', changed: false });
         expect(assign(null, snapshots, { experiments: ['paused'] })).toMatchObject({ value: '', changed: false });

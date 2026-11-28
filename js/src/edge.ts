@@ -1,6 +1,6 @@
 import { decodeAssignments, encodeAssignments } from './cookie.js';
 import { resolve } from './selector.js';
-import type { Snapshot } from './types.js';
+import type { Attributes, Snapshot } from './types.js';
 
 export interface EdgeAssignment {
     /** experiment => variant, including what the visitor already held. */
@@ -21,14 +21,14 @@ export interface EdgeAssignment {
 export function assign(
     held: string | null | undefined,
     snapshots: Record<string, Snapshot>,
-    options: { experiments?: string[]; random?: () => number } = {},
+    options: { experiments?: string[]; random?: () => number; attributes?: Attributes } = {},
 ): EdgeAssignment {
     const assignments = decodeAssignments(held);
     const random = options.random ?? Math.random;
     let changed = false;
 
     for (const experiment of options.experiments ?? Object.keys(snapshots)) {
-        const resolved = resolve(snapshots[experiment], assignments[experiment], random);
+        const resolved = resolve(snapshots[experiment], assignments[experiment], random, options.attributes);
 
         if (resolved?.assigned) {
             assignments[experiment] = resolved.variant;

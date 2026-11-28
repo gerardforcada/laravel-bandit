@@ -184,11 +184,11 @@ it('does not look again at slots it has already written', function () {
 
     expect($afterFirst)->toBeGreaterThan(0)->and($lookups)->toBe($afterFirst);
 
-    // One slot later there is exactly one new slot to look at: one lookup per variant.
+    // One slot later there is exactly one new slot to look at, in a single lookup.
     $this->travelTo('2026-11-27 10:00:23');
     $store->flush();
 
-    expect($lookups)->toBe($afterFirst + 2);
+    expect($lookups)->toBe($afterFirst + 1);
 });
 
 it('looks back no further than counters are kept', function () {
@@ -212,7 +212,7 @@ it('looks back no further than counters are kept', function () {
     // Counters live 18,000 seconds, thirty slots of 600: a first flush looks at those.
     $store->flush();
 
-    expect($lookups)->toBe(30 * 2);
+    expect($lookups)->toBe(30);
 });
 
 it('leaves a slot to whoever claimed it first', function () {
@@ -254,3 +254,31 @@ it('keeps counters for an hour, or thirty intervals when that is longer', functi
 
     $cache->shouldHaveReceived('add')->once()->with(Mockery::any(), 0, $ttl);
 })->with([[10, 3600], [120, 3600], [121, 3630], [600, 18000]]);
+
+it('looks for nothing when there are no experiments', function () {
+    $cache = Mockery::spy(new Repository(new ArrayStore));
+    $store = new BufferedStatsStore(new ArrayStatsStore(3600), $cache, new ConfigExperimentRepository([], []), new Memory, 10);
+
+    $this->travelTo('2026-11-27 10:00:13');
+    $store->flush();
+
+    $cache->shouldNotHaveReceived('many');
+});
+
+it('flushes every segment an experiment declares', function () {
+    $cache = new Repository(new ArrayStore);
+    $sink = new ArrayStatsStore(3600);
+    $experiments = new ConfigExperimentRepository(['hero' => ['variants' => ['a', 'b'], 'goal' => 'signup', 'segments' => ['device' => ['mobile']]]], []);
+    $store = new BufferedStatsStore($sink, $cache, $experiments, new Memory, 10);
+
+    $store->record('hero', 'mobile', 'a', impressions: 2);
+    $store->record('hero', 'other', 'b', impressions: 3, rewards: 1);
+    // Recorded under a segment the experiment does not declare: nobody looks for it.
+    $store->record('hero', 'tablet', 'a', impressions: 9);
+    $this->travelTo('2026-11-27 10:00:13');
+    $store->flush();
+
+    $buckets = collect($sink->buckets('hero'))->mapWithKeys(fn ($bucket) => ["{$bucket->segment}/{$bucket->variant}" => [$bucket->stats->impressions, $bucket->stats->rewards]]);
+
+    expect($buckets->all())->toBe(['mobile/a' => [2.0, 0.0], 'other/b' => [3.0, 1.0]]);
+});

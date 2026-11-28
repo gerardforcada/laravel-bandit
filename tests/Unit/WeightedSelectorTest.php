@@ -9,16 +9,16 @@ $cases = [];
 
 foreach (json_decode(file_get_contents(__DIR__.'/../fixtures/selector.json'), true) as $case) {
     foreach ($case['picks'] as [$random, $expected]) {
-        $cases["{$case['name']} at {$random}"] = [$case['control'], $case['payload'], $random, $expected];
+        $cases["{$case['name']} at {$random}"] = [$case['control'], $case['payload'], $random, $expected, $case['segments'] ?? [], $case['attributes'] ?? []];
     }
 }
 
-it('picks like every other implementation', function (string $control, array $payload, float|int $random, string $expected) {
+it('picks like every other implementation', function (string $control, array $payload, float|int $random, string $expected, array $segments, array $attributes) {
     $variants = array_unique(array_merge([$control], ...array_values(array_map('array_keys', $payload))));
-    $experiment = new Experiment('hero', array_values($variants), $control, 'goal');
+    $experiment = new Experiment('hero', array_values($variants), $control, 'goal', segments: $segments);
     $snapshot = new Snapshot('hero', Snapshot::WEIGHTS, 1, $control, $payload);
 
-    expect((new WeightedSelector)->select($snapshot, $experiment, new Context, (float) $random))->toBe($expected);
+    expect((new WeightedSelector)->select($snapshot, $experiment, new Context(attributes: $attributes), (float) $random))->toBe($expected);
 })->with($cases);
 
 it('never picks a variant the experiment no longer has', function () {
