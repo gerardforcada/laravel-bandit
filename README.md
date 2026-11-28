@@ -352,6 +352,18 @@ the application.
 Cache one page for everybody and let the client choose and render, as in the JavaScript
 section. Nothing has to vary in the cache.
 
+The client reads the snapshots from the application at `/bandit/snapshots`. To keep even
+that request away from the application, set `BANDIT_SNAPSHOTS_DISK` to a filesystem disk:
+`bandit:learn` then also writes the document there, publicly readable, at
+`BANDIT_SNAPSHOTS_PATH` (`bandit/snapshots.json` by default). Point the client at it:
+
+```js
+new Bandit({ snapshotsUrl: 'https://cdn.example.com/bandit/snapshots.json' });
+```
+
+The published copy is rewritten on every learning run, so switching an experiment off
+reaches it with the next run.
+
 ### Choose at the edge
 
 A worker in front of the cache can choose for new visitors, so every request reaches the
@@ -408,8 +420,11 @@ varies by assignment.
 ## Testing
 
 ```bash
-composer test      # PHP tests
-composer lint      # code style
-composer analyse   # static analysis
-cd js && npm test  # JavaScript tests
+composer test          # PHP tests
+composer coverage      # PHP tests, failing under 100% line coverage (needs pcov or Xdebug)
+composer mutate        # mutation testing, failing under a 95% score (needs pcov or Xdebug; slow)
+composer lint          # code style
+composer analyse       # static analysis
+cd js && npm test      # JavaScript tests
+cd js && npm run coverage  # JavaScript tests, failing under 100% coverage
 ```
