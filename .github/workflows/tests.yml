@@ -33,6 +33,24 @@ jobs:
       - name: Run tests
         run: vendor/bin/pest
 
+  coverage:
+    name: PHP coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, mbstring, pdo_sqlite, pcntl, posix
+          coverage: pcov
+
+      - run: composer update --prefer-dist --no-interaction --no-progress
+
+      - name: Run tests, requiring every line to be covered
+        run: vendor/bin/pest --coverage --min=100
+
   javascript:
     name: JavaScript
     runs-on: ubuntu-latest
@@ -52,5 +70,8 @@ jobs:
 
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+
+      - name: Run tests, requiring every line and branch to be covered
+        run: npm run coverage
+
       - run: npm run build

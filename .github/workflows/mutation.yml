@@ -1,0 +1,28 @@
+name: mutation
+
+# Changes the code in small ways and checks that a test notices each change. Slow, so it
+# runs weekly and on demand instead of on every push.
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+jobs:
+  php:
+    name: Mutation testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, mbstring, pdo_sqlite, pcntl, posix
+          coverage: pcov
+
+      - run: composer update --prefer-dist --no-interaction --no-progress
+
+      - name: Run mutation testing
+        run: vendor/bin/pest --mutate --everything --covered-only --parallel --min=95
