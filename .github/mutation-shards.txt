@@ -1,0 +1,9 @@
+# Files mutation testing changes, split into shards that run in parallel. Every file in
+# src/ except the interfaces in src/Contracts must be in exactly one shard.
+core: src/Bandit.php,src/Context.php,src/Clock.php,src/UnknownExperiment.php,src/Facades,src/View
+http: src/Http
+boot: src/BanditServiceProvider.php,src/Trainer.php,src/Console,src/Bots,src/Events,src/Models
+experiments: src/Experiment.php,src/Snapshot.php,src/ArmStats.php,src/RewardType.php,src/VariantStatus.php,src/Snapshots,src/Experiments
+stats: src/Stats,src/Trials
+policies: src/Policies,src/Selectors
+math: src/Math,src/Support

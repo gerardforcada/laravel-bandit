@@ -1,21 +1,56 @@
 name: mutation
 
-# Changes the code in small ways and checks that a test notices each change. Slow, so it
-# runs weekly and on demand instead of on every push.
+# Changes the code in small ways and checks that a test notices each change. The files
+# are split into shards that run in parallel, and the score is taken over all of them.
 #
-# The minimum sits below 100% on purpose: many mutations cannot change behaviour (casts
-# PHP performs anyway, constants inside the samplers, a division by a total of one), and
-# code that runs while the application boots is not seen as tested by the tool.
+# The minimum sits below 100% on purpose: some mutations cannot change behaviour, such as
+# a constant inside a sampler's rejection loop or a cast PHP performs anyway.
 on:
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:
 
+env:
+  MIN_SCORE: 85
+
 jobs:
-  php:
-    name: Mutation testing
+  plan:
+    name: Plan shards
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that every source file is in exactly one shard
+        run: |
+          grep -vE '^\s*(#|$)' .github/mutation-shards.txt | cut -d: -f2 | tr ',' '\n' | sed 's/^ *//' > paths.txt
+          while read -r path; do
+            [ -e "$path" ] || { echo "::error::Shard path $path does not exist"; exit 1; }
+            find "$path" -name '*.php'
+          done < paths.txt | sort > assigned.txt
+          find src -name '*.php' ! -path 'src/Contracts/*' | sort > expected.txt
+          duplicated=$(uniq -d assigned.txt)
+          missing=$(comm -23 expected.txt <(sort -u assigned.txt))
+          [ -z "$duplicated" ] || { echo "::error::In more than one shard: $duplicated"; exit 1; }
+          [ -z "$missing" ] || { echo "::error::In no shard: $missing"; exit 1; }
+
+      - id: shards
+        name: List the shards
+        run: |
+          echo "shards=$(grep -vE '^\s*(#|$)' .github/mutation-shards.txt | jq -Rsc 'split("\n") | map(select(length > 0) | split(": ") | {name: .[0], paths: .[1]})')" >> "$GITHUB_OUTPUT"
+
+  shard:
+    name: Mutate ${{ matrix.shard.name }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.plan.outputs.shards) }}
 
     steps:
       - uses: actions/checkout@v4
@@ -29,4 +64,57 @@ jobs:
       - run: composer update --prefer-dist --no-interaction --no-progress
 
       - name: Run mutation testing
-        run: vendor/bin/pest --mutate --everything --covered-only --parallel --min=85
+        run: |
+          set -o pipefail
+          vendor/bin/pest --mutate --path='${{ matrix.shard.paths }}' --covered-only --parallel --processes=4 --no-cache | tee mutate.log
+
+      - name: Keep the counts
+        if: always()
+        run: |
+          sed 's/\x1b\[[0-9;]*m//g' mutate.log | grep -E '^\s*Mutations:' | tail -1 > counts.txt || true
+          sed 's/\x1b\[[0-9;]*m//g' mutate.log | grep -E '^\s*UNTESTED' > untested.txt || true
+          cat counts.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-${{ matrix.shard.name }}
+          path: |
+            counts.txt
+            untested.txt
+
+  score:
+    name: Score
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutation-*
+
+      - name: Add up the shards
+        run: |
+          untested=0 timeout=0 tested=0 shards=0
+          for counts in mutation-*/counts.txt; do
+            line=$(cat "$counts")
+            [ -n "$line" ] || { echo "::error::No result in $counts"; exit 1; }
+            shards=$((shards + 1))
+            untested=$((untested + $(echo "$line" | grep -oE '[0-9]+ untested' | grep -oE '[0-9]+' || echo 0)))
+            timeout=$((timeout + $(echo "$line" | grep -oE '[0-9]+ timeout' | grep -oE '[0-9]+' || echo 0)))
+            tested=$((tested + $(echo "$line" | grep -oE '[0-9]+ tested' | grep -oE '[0-9]+' || echo 0)))
+          done
+          total=$((untested + timeout + tested))
+          score=$(awk -v caught=$((tested + timeout)) -v total=$total 'BEGIN { printf "%.2f", total ? 100 * caught / total : 0 }')
+          {
+            echo "### Mutation testing"
+            echo
+            echo "$shards shards, $total mutations: $tested caught, $timeout timed out, $untested survived. Score $score% (minimum $MIN_SCORE%)."
+            echo
+            echo '```'
+            cat mutation-*/untested.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Score $score% over $total mutations"
+          awk -v score=$score -v min=$MIN_SCORE 'BEGIN { exit !(score >= min) }' || { echo "::error::Mutation score $score% is under $MIN_SCORE%"; exit 1; }
