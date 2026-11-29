@@ -63,10 +63,12 @@ jobs:
 
       - run: composer update --prefer-dist --no-interaction --no-progress
 
+      # No --processes: the plugin passes the options it was given on to every mutated
+      # run, where that one is unknown, so every run would fail and count as caught.
       - name: Run mutation testing
         run: |
           set -o pipefail
-          vendor/bin/pest --mutate --path='${{ matrix.shard.paths }}' --covered-only --parallel --processes=4 --no-cache | tee mutate.log
+          vendor/bin/pest --mutate --path='${{ matrix.shard.paths }}' --covered-only --parallel --no-cache | tee mutate.log
 
       - name: Keep the counts
         if: always()
@@ -117,4 +119,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           echo "Score $score% over $total mutations"
+          # Some mutations cannot be caught by any test, so a run in which none survived and
+          # none timed out means the mutated runs did not run their tests at all.
+          if [ "$total" -gt 0 ] && [ $((untested + timeout)) -eq 0 ]; then
+            echo "::error::Every mutation counted as caught: the mutated runs most likely failed to start"
+            exit 1
+          fi
           awk -v score=$score -v min=$MIN_SCORE 'BEGIN { exit !(score >= min) }' || { echo "::error::Mutation score $score% is under $MIN_SCORE%"; exit 1; }

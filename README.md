@@ -506,7 +506,7 @@ varies by assignment.
 ```bash
 composer test          # PHP tests
 composer coverage      # PHP tests, failing under 100% line coverage (needs pcov or Xdebug)
-composer mutate        # mutation testing, failing under an 85% score (needs pcov or Xdebug; slow)
+composer mutate        # mutation testing in one process, failing under an 85% score (needs pcov or Xdebug; slow)
 composer lint          # code style
 composer analyse       # static analysis
 cd js && npm test      # JavaScript tests
