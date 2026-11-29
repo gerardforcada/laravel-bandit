@@ -29,8 +29,26 @@ abstract class TestCase extends Orchestra
         return [BanditServiceProvider::class];
     }
 
+    /**
+     * Where this process compiles views. Empty when the process starts, so every Blade
+     * test compiles its views again and depends on the registrations of the run itself,
+     * not on what an earlier run left compiled.
+     */
+    private static ?string $compiledViews = null;
+
     protected function defineEnvironment($app): void
     {
+        if (self::$compiledViews === null) {
+            self::$compiledViews = sys_get_temp_dir().'/bandit-views-'.getmypid().'-'.bin2hex(random_bytes(4));
+            mkdir(self::$compiledViews);
+
+            register_shutdown_function(function (string $directory) {
+                array_map('unlink', glob($directory.'/*') ?: []);
+                rmdir($directory);
+            }, self::$compiledViews);
+        }
+
+        $app['config']->set('view.compiled', self::$compiledViews);
         $app['config']->set('bandit.cache.ttl', 0);
         $app['config']->set('bandit.routes.middleware', []);
         $app['config']->set('bandit.experiments.definitions', [
