@@ -399,3 +399,16 @@ final class CountingBotDetector implements BotDetector
         return false;
     }
 }
+
+it('rewards a later experiment after one the visitor has no trial in', function () {
+    // Both share the goal; the visitor only saw pricing, which comes after hero.
+    Bandit::define('pricing', ['variants' => ['x', 'y'], 'goal' => 'signup']);
+    $this->weights(['x' => 0, 'y' => 1], experiment: 'pricing', control: 'x');
+    $this->app['router']->middleware('web')->get('/pricing-only', fn () => Bandit::shows('pricing', 'y') ? 'y' : 'x');
+
+    $this->visit('/pricing-only');
+    $this->visit('/signup');
+
+    expect($this->stats('y', 'pricing')['rewards'])->toBe(1)
+        ->and($this->stats('b')['rewards'])->toBe(0);
+});

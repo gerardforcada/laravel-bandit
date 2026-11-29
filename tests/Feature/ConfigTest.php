@@ -1,7 +1,9 @@
 <?php
 
 use Forcada\Bandit\BanditServiceProvider;
+use Forcada\Bandit\Contracts\StatsStore;
 use Forcada\Bandit\Facades\Bandit;
+use Illuminate\Support\Facades\DB;
 
 it('fills in settings a published config file does not have', function () {
     config(['bandit' => [
@@ -64,4 +66,51 @@ it('takes a setting that replaces a whole section', function () {
 it('adds a section the defaults do not have', function () {
     expect(BanditServiceProvider::fillIn(['enabled' => true], ['custom' => ['a' => 1]]))
         ->toBe(['enabled' => true, 'custom' => ['a' => 1]]);
+});
+
+it('publishes its config file', function () {
+    $target = config_path('bandit.php');
+    @unlink($target);
+
+    try {
+        $this->artisan('vendor:publish', ['--tag' => 'bandit-config'])->assertSuccessful();
+
+        expect(file_get_contents($target))->toBe(file_get_contents(__DIR__.'/../../config/bandit.php'));
+    } finally {
+        @unlink($target);
+    }
+});
+
+it('treats a bucket or flush interval below one second as one second', function () {
+    $this->reconfigure([
+        'bandit.stats.driver' => 'buffered',
+        'bandit.stats.buffer.flush' => 'command',
+        'bandit.stats.bucket' => 0,
+        'bandit.stats.buffer.interval' => 0,
+    ]);
+    $this->travelTo('2026-11-27 10:00:03');
+
+    $store = $this->app->make(StatsStore::class);
+    $store->record('hero', '*', 'a', impressions: 2);
+    $this->travelTo('2026-11-27 10:00:04');
+    $store->flush();
+
+    $row = DB::table('bandit_stats')->first();
+
+    // One-second slots and one-second buckets: the results land in the second they happened.
+    expect((int) $row->impressions)->toBe(2)
+        ->and((int) $row->bucket)->toBe(strtotime('2026-11-27 10:00:03 UTC'));
+});
+
+it('flushes in slots of one second when told to', function () {
+    $this->reconfigure(['bandit.stats.driver' => 'buffered', 'bandit.stats.buffer.flush' => 'command', 'bandit.stats.buffer.interval' => 1]);
+    $this->travelTo('2026-11-27 10:00:03');
+
+    $store = $this->app->make(StatsStore::class);
+    $store->record('hero', '*', 'a', impressions: 2);
+    $this->travelTo('2026-11-27 10:00:04');
+    $store->flush();
+
+    // With two-second slots the slot holding 10:00:03 would still be open.
+    expect((int) DB::table('bandit_stats')->sum('impressions'))->toBe(2);
 });

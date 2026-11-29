@@ -82,5 +82,17 @@
         "attributes": {},
         "payload": {"*": {"a": {"weight": 1, "status": "active"}, "b": {"weight": 0, "status": "active"}}, "mobile": {"a": {"weight": 0, "status": "active"}, "b": {"weight": 1, "status": "active"}}},
         "picks": [[0.5, "a"]]
+    },
+    {
+        "name": "falls back to the control, wherever it is, when nothing has weight",
+        "control": "a",
+        "payload": {"*": {"a": {"weight": 0, "status": "active"}, "b": {"weight": 0, "status": "active"}}},
+        "picks": [[0.3, "a"], [0.99, "a"]]
+    },
+    {
+        "name": "never picks an entry without a weight",
+        "control": "a",
+        "payload": {"*": {"a": {"weight": 1, "status": "active"}, "b": {"status": "active"}}},
+        "picks": [[0.0, "a"], [0.99, "a"]]
     }
 ]

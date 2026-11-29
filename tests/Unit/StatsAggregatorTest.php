@@ -98,3 +98,15 @@ it('counts the age of a bucket from its start and never as negative', function (
 
     expect($stats['*']['a']->impressions)->toEqualWithDelta(150.0, 1e-9);
 });
+
+it('keeps hour-long buckets in memory by default', function () {
+    $store = new ArrayStatsStore;
+    $hour = intdiv($this->now, 3600) * 3600;
+
+    $store->record('hero', '*', 'a', impressions: 1, at: $hour);
+    $store->record('hero', '*', 'a', impressions: 1, at: $hour + 3599);
+    $store->record('hero', '*', 'a', impressions: 1, at: $hour + 3600);
+
+    expect(array_map(fn ($bucket) => [$bucket->start, $bucket->stats->impressions], $store->buckets('hero')))
+        ->toBe([[$hour, 2.0], [$hour + 3600, 1.0]]);
+});

@@ -154,3 +154,19 @@ it('defines an experiment again under the same name', function () {
 
     expect($this->app->make(ExperimentRepository::class)->find('hero')->variants)->toBe(['only']);
 });
+
+it('builds a custom experiment driver once', function () {
+    $built = 0;
+    $this->reconfigure(['bandit.experiments.driver' => 'counted']);
+    Bandit::extend('counted', function () use (&$built) {
+        $built++;
+
+        return new ConfigExperimentRepository(['plan' => ['variants' => ['x'], 'goal' => 'g']], []);
+    });
+
+    $this->app->make(ExperimentRepository::class)->all();
+    $this->app->make(ExperimentRepository::class)->find('plan');
+    Bandit::snapshots();
+
+    expect($built)->toBe(1);
+});

@@ -277,3 +277,9 @@ it('applies the configured middleware to the events endpoint only', function () 
         ->and($snapshots->uri())->toBe('bandit/snapshots')
         ->and($snapshots->gatherMiddleware())->toBe([]);
 });
+
+it('publishes the segments of every experiment as an object', function () {
+    $this->weights(['a' => 0, 'b' => 1, 'c' => 0]);
+
+    expect($this->get('/bandit/snapshots')->getContent())->toContain('"segments":{}');
+});

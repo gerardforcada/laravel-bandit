@@ -176,6 +176,34 @@ it('stops cleanly when the process is told to', function () {
     expect($rounds)->toBe(2);
 })->skip(fn () => ! extension_loaded('pcntl') || ! extension_loaded('posix'), 'needs the pcntl and posix extensions');
 
+it('stops cleanly on an interrupt too', function () {
+    Signals::resolveAvailabilityUsing(fn () => true);
+    // Caught here too, so a missing handler fails the test instead of ending the process.
+    pcntl_signal(SIGINT, fn () => null);
+    Sleep::fake();
+    $rounds = 0;
+    Sleep::whenFakingSleep(function () use (&$rounds) {
+        $rounds++;
+
+        if ($rounds === 2) {
+            posix_kill(posix_getpid(), SIGINT);
+        }
+
+        if ($rounds === 5) {
+            throw new RuntimeException('it did not stop');
+        }
+    });
+
+    try {
+        $this->artisan('bandit:learn', ['--every' => 30])->assertSuccessful();
+    } finally {
+        Signals::resolveAvailabilityUsing(fn () => false);
+        pcntl_signal(SIGINT, SIG_DFL);
+    }
+
+    expect($rounds)->toBe(2);
+})->skip(fn () => ! extension_loaded('pcntl') || ! extension_loaded('posix'), 'needs the pcntl and posix extensions');
+
 it('treats an interval below one second as one second', function () {
     Sleep::fake();
     Sleep::whenFakingSleep(fn () => throw new RuntimeException('enough'));

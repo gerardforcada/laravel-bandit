@@ -216,11 +216,11 @@ it('rejects a segment one character too long', function () {
 })->throws(InvalidArgumentException::class, 'too many or too long segments');
 
 it('counts the length of "other" when the declared values are shorter', function () {
-    // Seventeen attributes of one-letter values: their segments can read "other" each,
-    // 17 x 5 characters and 16 separators, 101 in all.
-    $segments = [];
+    // A 60-character value and seven one-letter attributes: 256 segments, and the longest
+    // reads the long value and "other" seven times, 60 + 7 x 5 + 7 separators = 102.
+    $segments = ['long' => [str_repeat('l', 60)]];
 
-    foreach (range('a', 'q') as $attribute) {
+    foreach (range('a', 'g') as $attribute) {
         $segments[$attribute] = ['x'];
     }
 

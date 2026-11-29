@@ -1,5 +1,7 @@
 <?php
 
+use Forcada\Bandit\Contracts\Allocator;
+use Forcada\Bandit\Experiment;
 use Forcada\Bandit\Policies\ThompsonSampling;
 use Forcada\Bandit\Policies\Ucb1;
 use Forcada\Bandit\Policies\WeightsLearner;
@@ -271,3 +273,26 @@ it('rounds the weights to six decimals', function () {
 
     expect(array_column($entries, 'weight'))->toBe([0.333333, 0.333333, 0.333333]);
 });
+
+it('turns an allocator\'s answer into shares that add up to one', function (array $answer, array $expected) {
+    $allocator = new class($answer) implements Allocator
+    {
+        public function __construct(private array $answer) {}
+
+        public function allocate(array $arms, Experiment $experiment): array
+        {
+            return $this->answer;
+        }
+    };
+
+    $entries = (new WeightsLearner($allocator, probability()))->learn(
+        experiment(['variants' => ['a', 'b'], 'rules' => ['min_impressions' => 0]]),
+        ['*' => ['a' => binary(500, 50), 'b' => binary(500, 50)]],
+        1,
+    )->payload['*'];
+
+    expect(array_column($entries, 'weight'))->toBe($expected);
+})->with([
+    'unscaled' => [['a' => 2.0, 'b' => 6.0], [0.25, 0.75]],
+    'all zero' => [['a' => 0.0, 'b' => 0.0], [0.5, 0.5]],
+]);
