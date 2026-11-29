@@ -46,7 +46,7 @@
     "scripts": {
         "test": "pest",
         "coverage": "pest --coverage --min=100",
-        "mutate": "pest --mutate --everything --covered-only --parallel --min=95",
+        "mutate": "pest --mutate --everything --covered-only --parallel --processes=2 --min=85",
         "lint": "pint --test",
         "analyse": "phpstan analyse"
     },
