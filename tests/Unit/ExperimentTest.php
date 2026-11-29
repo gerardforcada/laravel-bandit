@@ -201,3 +201,39 @@ it('keeps the declared values as a plain list', function () {
 
     expect($experiment->segments)->toBe(['device' => ['mobile', 'desktop']]);
 });
+
+it('accepts an attribution window of one second', function () {
+    expect(Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'attribution_window' => 1])->window)->toBe(1);
+});
+
+it('needs at least a hundred impressions to judge a variant by default', function () {
+    expect(Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g'])->minImpressions)->toBe(100);
+});
+
+it('rejects a segment one character too long', function () {
+    // 50 and 50 characters with a separator make 101.
+    Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'segments' => ['a' => [str_repeat('a', 50)], 'b' => [str_repeat('b', 50)]]]);
+})->throws(InvalidArgumentException::class, 'too many or too long segments');
+
+it('counts the length of "other" when the declared values are shorter', function () {
+    // Seventeen attributes of one-letter values: their segments can read "other" each,
+    // 17 x 5 characters and 16 separators, 101 in all.
+    $segments = [];
+
+    foreach (range('a', 'q') as $attribute) {
+        $segments[$attribute] = ['x'];
+    }
+
+    Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'segments' => $segments]);
+})->throws(InvalidArgumentException::class, 'too many or too long segments');
+
+it('accepts short attributes whose longest segment fits', function () {
+    $segments = [];
+
+    foreach (range('a', 'h') as $attribute) {
+        $segments[$attribute] = ['x'];
+    }
+
+    // 2^8 = 256 segments, the longest 8 x 5 + 7 = 47 characters.
+    expect(Experiment::fromArray('hero', ['variants' => ['a'], 'goal' => 'g', 'segments' => $segments])->segmentKeys())->toHaveCount(256);
+});

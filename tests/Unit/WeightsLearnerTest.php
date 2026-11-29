@@ -248,3 +248,26 @@ it('declares a winner whose probability exactly reaches the threshold', function
 
     expect(array_count_values(array_column($entries, 'status')))->toEqualCanonicalizing(['winner' => 1, 'retired' => 2]);
 });
+
+it('applies no rules to a single variant', function () {
+    $single = experiment(['variants' => ['a'], 'rules' => ['winner_above' => 0.5, 'retire_below' => 0.5]]);
+    $entries = (new WeightsLearner(new ThompsonSampling(probability()), probability()))->learn($single, ['*' => ['a' => binary(500, 50)]], 1)->payload['*'];
+
+    expect($entries)->toBe(['a' => ['weight' => 1.0, 'status' => 'active']]);
+});
+
+it('gives a retired variant nothing, however good its chances still are', function () {
+    // c is retired by the floor although the allocator would still give it about a tenth.
+    $entries = learn(['rules' => ['retire_below' => 0.2]], [
+        'a' => binary(2000, 200), 'b' => binary(2000, 196), 'c' => binary(2000, 186),
+    ]);
+
+    expect($entries['c'])->toBe(['weight' => 0.0, 'status' => 'retired'])
+        ->and($entries['a']['weight'] + $entries['b']['weight'])->toEqualWithDelta(1.0, 1e-5);
+});
+
+it('rounds the weights to six decimals', function () {
+    $entries = learn([], ['a' => binary(10, 1), 'b' => binary(10, 1), 'c' => binary(10, 1)]);
+
+    expect(array_column($entries, 'weight'))->toBe([0.333333, 0.333333, 0.333333]);
+});

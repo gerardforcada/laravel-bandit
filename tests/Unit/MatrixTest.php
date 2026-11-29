@@ -68,3 +68,14 @@ it('refuses a matrix that has no inverse', function (array $matrix) {
 it('inverts a matrix whose smallest pivot is just large enough', function () {
     expect(Matrix::inverse([[1.0, 0.0], [0.0, 1e-11]])[1][1])->toEqualWithDelta(1e11, 1.0);
 });
+
+it('eliminates with a factor of minus one', function () {
+    // The second row holds -1 under the first pivot.
+    $inverse = Matrix::inverse([[1.0, 0.0], [-1.0, 1.0]]);
+
+    expect($inverse)->toBe([[1.0, 0.0], [1.0, 1.0]]);
+});
+
+it('inverts a matrix whose smallest pivot is exactly the limit', function () {
+    expect(Matrix::inverse([[1.0, 0.0], [0.0, 1e-12]])[1][1])->toEqualWithDelta(1e12, 1e3);
+});

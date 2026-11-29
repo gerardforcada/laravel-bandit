@@ -219,3 +219,34 @@ it('learns which variant is best for which visitors', function () {
     expect($served['mobile']['b'] / array_sum($served['mobile']))->toBeGreaterThan(0.95)
         ->and($served['desktop']['a'] / array_sum($served['desktop']))->toBeGreaterThan(0.95);
 });
+
+it('reads every segment, whichever comes first', function () {
+    // The undeclared segment and the one without this variant come before the real one.
+    $with = (new LinUcb)->learn(byDevice(), [
+        'tablet' => ['a' => binary(900, 900)],
+        'desktop' => ['b' => binary(50, 5)],
+        'mobile' => ['a' => binary(100, 30)],
+    ], 1)->payload['variants']['a'];
+    $without = (new LinUcb)->learn(byDevice(), ['mobile' => ['a' => binary(100, 30)]], 1)->payload['variants']['a'];
+
+    expect($with)->toBe($without)->and($with['proven'])->toBeTrue();
+});
+
+it('changes its choice with a bigger exploration weight in the snapshot', function () {
+    $experiment = new Experiment('hero', ['a', 'b'], 'a', 'goal');
+    $models = [
+        'a' => ['theta' => [0.5], 'inverse' => [[0.0]], 'proven' => true],
+        'b' => ['theta' => [0.2], 'inverse' => [[0.04]], 'proven' => true],
+    ];
+    $with = fn (?float $alpha) => (new LinearSelector)->select(
+        new Snapshot('hero', Snapshot::LINEAR, 1, 'a', ($alpha === null ? [] : ['alpha' => $alpha]) + ['variants' => $models]),
+        $experiment,
+        new Context,
+        0.5,
+    );
+
+    // b's estimate is 0.2 with an uncertainty of 0.2: it needs a weight of more than 1.5.
+    expect($with(null))->toBe('a')
+        ->and($with(1.0))->toBe('a')
+        ->and($with(2.0))->toBe('b');
+});

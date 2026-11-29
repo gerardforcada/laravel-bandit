@@ -282,3 +282,18 @@ it('flushes every segment an experiment declares', function () {
 
     expect($buckets->all())->toBe(['mobile/a' => [2.0, 0.0], 'other/b' => [3.0, 1.0]]);
 });
+
+it('writes nothing it did not count for a slot', function () {
+    [$store, , $sink] = buffered();
+
+    $store->record('hero', '*', 'a', impressions: 4);
+    $store->record('hero', '*', 'b', rewards: 2, rewardSum: 2.0, rewardSquares: 2.0);
+    $this->travelTo('2026-11-27 10:00:13');
+    $store->flush();
+
+    $buckets = collect($sink->buckets('hero'))->keyBy('variant');
+    $values = fn (string $variant) => [$buckets[$variant]->stats->impressions, $buckets[$variant]->stats->rewards, $buckets[$variant]->stats->rewardSum, $buckets[$variant]->stats->rewardSquares];
+
+    expect($values('a'))->toBe([4.0, 0.0, 0.0, 0.0])
+        ->and($values('b'))->toBe([0.0, 2.0, 2.0, 2.0]);
+});
