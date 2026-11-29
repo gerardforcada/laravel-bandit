@@ -150,11 +150,19 @@ it('survives a failing round when it keeps running', function () {
 it('stops cleanly when the process is told to', function () {
     // Laravel turns signal handling off under tests; this test needs it on.
     Signals::resolveAvailabilityUsing(fn () => true);
+    // Caught here too, so a missing handler fails the test instead of ending the process.
+    pcntl_signal(SIGTERM, fn () => null);
     Sleep::fake();
     $rounds = 0;
     Sleep::whenFakingSleep(function () use (&$rounds) {
-        if (++$rounds === 2) {
+        $rounds++;
+
+        if ($rounds === 2) {
             posix_kill(posix_getpid(), SIGTERM);
+        }
+
+        if ($rounds === 5) {
+            throw new RuntimeException('it did not stop');
         }
     });
 
@@ -162,6 +170,7 @@ it('stops cleanly when the process is told to', function () {
         $this->artisan('bandit:learn', ['--every' => 30])->assertSuccessful();
     } finally {
         Signals::resolveAvailabilityUsing(fn () => false);
+        pcntl_signal(SIGTERM, SIG_DFL);
     }
 
     expect($rounds)->toBe(2);
